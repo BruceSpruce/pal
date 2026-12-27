@@ -1,0 +1,27 @@
+# Repository Guidelines
+
+Paper plugin with one autonomous bot player. Code, comments, commands and chat are in English.
+
+## Rules
+- Fair play: no teleporting, no items out of nothing, no looking for ore through walls. Recipes via `Bukkit.craftItem`, blocks via `breakBlock` / `useItemOn`, so that land protection applies.
+- Never damage what players built; keep the checks in `isTree`, `inhabited`, `nearestPrey` and `clearShot`.
+- `Pal.tick()` runs on the main thread every tick. Path and block searches are throttled with `nextPath`.
+- FakePlayerPlugin has a proprietary licence: do not copy from it.
+
+## Commands
+- `./gradle.sh build`: Gradle on Java 25 in Docker, no local JDK needed.
+- `EULA=TRUE ./test-server.sh start`, `./test-server.sh cmd "pal status"`, `./test-server.sh stop`.
+- `./deploy.sh`: copies the JAR to the server from `.env`. Stop that server first and only when no human is online.
+
+## Code map (`src/main/java/io/github/brucespruce/pal`)
+- `PalPlugin`: commands, spawn, respawn, saving. `Memory`: `plugins/Pal/pal.yml`.
+- `BotPlayer`, `BotConnection`: `ServerPlayer` without a client; `isClientAuthoritative()` is false, so the server computes physics.
+- `Pal`: reflexes, goals, crafting, mining, movement. `Mine`: state of the night mine. `Navigation`: A*. `Planner`: rules that pick the next goal.
+
+## Testing by hand
+- There are no automated tests yet.
+- With no human online the bot hides: use `/pal idle off` on the test server.
+- `tick rate 200` speeds the game up; `time set night` tests the shelter and the mine.
+- After a `tp` in a test run `/pal auto`, otherwise the bot follows its old path.
+- Old test tunnels look like caves to the mine code: use fresh ground.
+- Do not override `checkFallDamage` (stack overflow).

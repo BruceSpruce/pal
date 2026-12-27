@@ -1,0 +1,9 @@
+name: Pal
+version: '${version}'
+main: io.github.brucespruce.pal.PalPlugin
+api-version: '26.3'
+description: An autonomous bot player living next to humans
+permissions:
+  pal.admin:
+    description: Allows /pal
+    default: op
