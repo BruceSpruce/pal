@@ -2,3 +2,6 @@ build/
 .gradle/
 .env
 .test-server/
+
+# local-only: plans, PRD and change logs (not part of the public repo)
+/context/

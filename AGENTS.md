@@ -7,6 +7,7 @@ Paper plugin with one autonomous bot player. Code, comments, commands and chat a
 - Never damage what players built; keep the checks in `isTree`, `inhabited`, `nearestPrey` and `clearShot`.
 - `Pal.tick()` runs on the main thread every tick. Path and block searches are throttled with `nextPath`.
 - FakePlayerPlugin has a proprietary licence: do not copy from it.
+- `context/` (PRD, plans, change logs) is local only: it is in `.gitignore` and must not go to the public repo. Do not quote it in commits or issues.
 
 ## Commands
 - `./gradle.sh build`: Gradle on Java 25 in Docker, no local JDK needed.
