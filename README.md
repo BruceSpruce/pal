@@ -43,7 +43,7 @@ All of them need the `pal.admin` permission (operators by default).
 
 | Command | Effect |
 | --- | --- |
-| `/pal spawn [name]` | the bot joins, where you stand |
+| `/pal spawn [name]` | the bot joins, where you stand; without a name the last one, at first Jeff. Every name keeps its own items |
 | `/pal auto` | lives on his own (default) |
 | `/pal follow` | follows the nearest player |
 | `/pal stay` | stays where he is |
@@ -53,7 +53,6 @@ All of them need the `pal.admin` permission (operators by default).
 
 ## Known limits
 
-- Only the last bot is saved: to get him back after `/pal remove`, spawn him with the same name. Another name replaces him, and his items are gone.
 - One bot per server, Overworld only.
 - On the open sea he finds no shelter and swims all night.
 - Not tested together with land claim plugins yet.

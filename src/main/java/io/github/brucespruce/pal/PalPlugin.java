@@ -115,11 +115,18 @@ public final class PalPlugin extends JavaPlugin implements BasicCommand {
             return;
         }
         if (command.equals("spawn")) {
-            String name = args.length > 1 ? args[1] : DEFAULT_NAME;
+            String name = args.length > 1 ? args[1] : memory.name() != null ? memory.name() : DEFAULT_NAME;
             if (pal != null) sender.sendPlainMessage(pal.player().getName() + " is already here.");
             else if (!name.matches("[A-Za-z0-9_]{3,16}")) sender.sendPlainMessage("Name: 3-16 characters, letters, digits and _.");
             else if (Bukkit.getPlayerExact(name) != null) sender.sendPlainMessage("That player is already online.");
             else {
+                try {
+                    name = memory.select(name);
+                } catch (IOException e) {
+                    getLogger().warning("Could not put the saved bot aside: " + e.getMessage());
+                    sender.sendPlainMessage("Could not save " + memory.name() + ", so nobody was spawned. See the server log.");
+                    return;
+                }
                 spawn(name, sender instanceof Player ? source.getLocation() : worldSpawn());
                 memory.restore(pal);
                 save(true);

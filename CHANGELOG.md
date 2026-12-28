@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Spawning a bot with another name no longer deletes the items, experience and mine of the saved one. Every bot is kept, and `/pal spawn` without a name brings back the last one instead of always Jeff.
+
 ## [0.5.0] - 2026-12-28
 
 The first public release. It needs Paper 26.3 (build 278) and Java 25; the plugin uses server internals, so other Paper versions need a rebuild.

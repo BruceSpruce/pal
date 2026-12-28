@@ -104,6 +104,19 @@ upgrade_check() {
   expect "online: off." "pal idle off"
   expect "$bot: " "pal status"
   expect "$bot left" "pal remove"
+
+  # another bot must not replace the first one
+  flat "$state" >"$dir/before-switch.txt"
+  expect "Other: " "pal spawn Other"
+  expect "Other left" "pal remove"
+  expect "$bot: " "pal spawn $bot"
+  expect "iron_pickaxe" "pal status"
+  expect "$bot left" "pal remove"
+  flat "$state" >"$dir/after-switch.txt"
+  lost=$(comm -23 "$dir/before-switch.txt" "$dir/after-switch.txt" | grep -E '^(name|idle|experience|mine\.(den|cells))' || true)
+  [ -z "$lost" ] || { echo "  lost after another bot:"; sed 's/^/    /' <<<"$lost"; failed=1; }
+  expect "$bot: " "pal spawn"
+  expect "$bot left" "pal remove"
   if upgrade_errors "$1"; then failed=1; fi
   return "$failed"
 }
