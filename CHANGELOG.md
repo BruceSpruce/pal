@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Jeff no longer stands still for good in an abandoned mineshaft or in an open hole: he climbs or digs his way out, also with `/pal follow`. Planks and rails of a mineshaft no longer count as somebody's house, but he still does not break them.
+- He gets out of a shelter in which he has put a torch, and no longer digs through planks above his head.
+- At night he digs his shelter deeper when somebody's blocks are too close to mine.
+
+### Changed
+
+- `/pal status` says when he cannot dig because somebody's blocks are nearby.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed

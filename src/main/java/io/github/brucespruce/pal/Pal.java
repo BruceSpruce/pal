@@ -52,10 +52,14 @@ import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Spider;
 import org.bukkit.entity.Tameable;
+import org.bukkit.generator.structure.GeneratedStructure;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.generator.structure.StructurePiece;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import io.github.brucespruce.pal.Navigation.Pos;
@@ -131,6 +135,13 @@ final class Pal {
     private int noNightUntil, homeTries;
     /** Failed attempts to walk anywhere; after a few it digs its way up. */
     private int trapped;
+    /** A higher place right next to it, climbed by putting blocks under the feet. */
+    private Pos ledge;
+    private int ledgeEnd, noLedgeUntil;
+    /** Somebody's blocks are the reason why it cannot dig here. */
+    private boolean guarded;
+    /** Parts of old mineshafts by chunk. */
+    private final Map<Long, List<BoundingBox>> mineshafts = new HashMap<>();
     /** Blocks that close the shelter in the mine. */
     private final List<Block> seal = new ArrayList<>();
 
@@ -152,6 +163,7 @@ final class Pal {
 
     void order(Order o) {
         order = o;
+        trapped = 0;
         reset();
         goalEnd = 0;
     }
@@ -223,7 +235,7 @@ final class Pal {
             return;
         }
         if (order == Order.FOLLOW && !alone) {
-            goToPlayer(3);
+            if (trapped >= 3) escape(); else goToPlayer(3);
             return;
         }
         // wandering may go on in the dark: that is how it looks for a place to dig in
@@ -239,7 +251,7 @@ final class Pal {
             case HUNT -> hunt();
             case VISIT -> { if (goToPlayer(3)) finish(); }
             case WANDER -> { doing = "wandering"; if (walk()) finish(); }
-            case REST -> { doing = "resting"; stop(); }
+            case REST -> { doing = guarded ? "resting, can't dig here: somebody's blocks nearby" : "resting"; stop(); }
             case SHELTER -> burrow();
             case CRAFT -> craft();
             case COOK -> cook();
@@ -418,6 +430,7 @@ final class Pal {
         if (wayOut(4)) {
             goalEnd = tick + 400;
             trapped = 0;
+            guarded = false;
             return;
         }
         trapped++;
@@ -462,7 +475,16 @@ final class Pal {
             nextPath = tick + 20;
             Pos t = pos(target);
             Deque<Pos> found = Navigation.find(player().getWorld(), here(), t, p -> p.distance(t) <= near);
-            if (found != null) path = found; else nextPath = tick + 60;
+            if (found != null) {
+                path = found;
+                trapped = 0;
+            } else {
+                nextPath = tick + 60;
+                // no way to the player and none to the daylight: it sits in a hole
+                if (order == Order.FOLLOW && path.isEmpty()) {
+                    if (wayOut(2)) path.clear(); else trapped++;
+                }
+            }
         }
         walk();
     }
@@ -1029,11 +1051,32 @@ final class Pal {
                     Block n = b.getRelative(x, y, z);
                     Material m = n.getType();
                     if (m.isAir() || n.equals(station)) continue;
-                    if (Tag.PLANKS.isTagged(m) || Tag.DOORS.isTagged(m) || Tag.BEDS.isTagged(m) || Tag.RAILS.isTagged(m)
+                    if ((Tag.PLANKS.isTagged(m) || Tag.RAILS.isTagged(m)) && !mineshaft(n) || Tag.DOORS.isTagged(m) || Tag.BEDS.isTagged(m)
                         || m == Material.CHEST || m == Material.BARREL || m == Material.FURNACE || m == Material.CRAFTING_TABLE
                         || m == Material.LADDER || m == Material.GLASS || m == Material.GLASS_PANE) return true;
                 }
             }
+        }
+        return false;
+    }
+
+    /** Planks and rails that belong to an old mineshaft; nobody lives there, but they stay where they are too. */
+    private boolean mineshaft(Block b) {
+        Material m = b.getType();
+        if (m != Material.OAK_PLANKS && m != Material.DARK_OAK_PLANKS && m != Material.RAIL) return false;
+        int cx = b.getX() >> 4, cz = b.getZ() >> 4;
+        List<BoundingBox> parts = mineshafts.computeIfAbsent((long) cx << 32 | cz & 0xffffffffL, key -> {
+            List<BoundingBox> boxes = new ArrayList<>();
+            for (Structure type : new Structure[] {Structure.MINESHAFT, Structure.MINESHAFT_MESA}) {
+                for (GeneratedStructure shaft : b.getWorld().getStructures(cx, cz, type)) {
+                    for (StructurePiece part : shaft.getPieces()) boxes.add(part.getBoundingBox());
+                }
+            }
+            return boxes;
+        });
+        for (BoundingBox part : parts) {
+            if (b.getX() >= part.getMinX() && b.getX() <= part.getMaxX() && b.getY() >= part.getMinY() && b.getY() <= part.getMaxY()
+                && b.getZ() >= part.getMinZ() && b.getZ() <= part.getMaxZ()) return true;
         }
         return false;
     }
@@ -1077,22 +1120,37 @@ final class Pal {
         doing = "digging a way out";
         if (!path.isEmpty()) {
             // one step higher: maybe there is a way now
-            if (walk() && wayOut(2)) {
+            if (walk() && freeWay()) {
                 trapped = 0;
+                guarded = false;
                 goal = Goal.WANDER;
                 goalEnd = tick + 400;
             }
+            return;
+        }
+        if (ledge == null && body.onGround() && tick >= noLedgeUntil) {
+            ledge = findLedge();
+            ledgeEnd = tick + 200;
+        }
+        if (ledge != null) {
+            doing = "climbing out";
+            if (tick >= ledgeEnd) {
+                ledge = null;
+                noLedgeUntil = tick + 1200;
+            } else if (body.onGround() && here().y() >= ledge.y() - 1) {
+                path.add(ledge);
+                ledge = null;
+            } else rise();
             return;
         }
         if (!body.onGround()) return;
         Block feet = feet();
         for (int i = 0; i < 4; i++) {
             BlockFace side = SIDES[(shaftSide + i) % 4];
+            if (!stepUp(feet, side)) continue;
             Block floor = feet.getRelative(side);
-            Block[] todo = {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)};
-            if (!floor.getType().isOccluding() || !diggable(todo)) continue;
             shaftSide = (shaftSide + i) % 4;
-            for (Block b : todo) {
+            for (Block b : new Block[] {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)}) {
                 if (b.isPassable()) continue;
                 stop();
                 dig(b);
@@ -1119,10 +1177,62 @@ final class Pal {
                 return;
             }
         }
-        // no safe direction: go back to normal life and try again later
+        // no safe direction here: start from the nearest place that has one
+        Pos from = here();
+        Deque<Pos> found = Navigation.find(player().getWorld(), from, from, p -> !p.equals(from) && canStepUp(p));
+        if (found != null) {
+            path = found;
+            return;
+        }
+        // go back to normal life and try again later
         trapped = 0;
+        guarded = inhabited(feet);
         shaftSide = ThreadLocalRandom.current().nextInt(4);
         finish();
+    }
+
+    private boolean freeWay() {
+        Player p = order == Order.FOLLOW ? nearestHuman() : null;
+        if (p != null) {
+            Pos t = pos(p.getLocation());
+            Deque<Pos> found = Navigation.find(player().getWorld(), here(), t, n -> n.distance(t) <= 2);
+            if (found != null) {
+                path = found;
+                return true;
+            }
+        }
+        return wayOut(2);
+    }
+
+    /** One step of stairs up can be dug to this side. */
+    private boolean stepUp(Block feet, BlockFace side) {
+        Block floor = feet.getRelative(side);
+        return floor.getType().isOccluding()
+            && diggable(new Block[] {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)});
+    }
+
+    private boolean canStepUp(Pos p) {
+        Block feet = player().getWorld().getBlockAt(p.x(), p.y(), p.z());
+        for (BlockFace side : SIDES) if (stepUp(feet, side)) return true;
+        return false;
+    }
+
+    /** Ground 2 to 4 blocks higher right next to it, with free space above the head. */
+    private Pos findLedge() {
+        Pos h = here();
+        World w = player().getWorld();
+        int blocks = count(FILLER);
+        for (int up = 2; up <= 4 && blocks >= up - 1; up++) {
+            for (int y = 2; y <= up + 1; y++) {
+                Block above = feet().getRelative(0, y, 0);
+                if (!above.isPassable() || above.isLiquid()) return null;
+            }
+            for (BlockFace side : SIDES) {
+                Pos t = new Pos(h.x() + side.getModX(), h.y() + up, h.z() + side.getModZ());
+                if (Navigation.standable(w, t.x(), t.y(), t.z())) return t;
+            }
+        }
+        return null;
     }
 
     private boolean diggable(Block[] blocks) {
@@ -1268,7 +1378,7 @@ final class Pal {
                 Block top = feet().getRelative(SIDES[side]).getRelative(BlockFace.UP);
                 stairs |= top.getType().isOccluding() && top.getRelative(BlockFace.UP).getType().isOccluding();
             }
-            needed = !stairs;
+            needed = !stairs || inhabited(feet());
         }
         if (!needed || skipped.containsKey(pos(below.getLocation())) || !canBurrow(below) || !safe(below) || !centered(at)) {
             return needed && !centered(at);
@@ -1290,6 +1400,7 @@ final class Pal {
         reset();
         den = null;
         homeTries = 0;
+        guarded = false;
         mine.below = true;
     }
 
@@ -1297,7 +1408,7 @@ final class Pal {
         Player guest = guest(6);
         if (alone() || guest != null || player().getHealth() < 14 || findSlot(Pal::isPickaxe) < 0 && !canCraft() || tick < noNightUntil) {
             // the mine is closed, so any place in it is a shelter
-            doing = alone() ? "sheltering, nobody online" : guest != null ? "taking a break with " + guest.getName() : "resting in the mine";
+            doing = alone() ? "sheltering, nobody online" : guest != null ? "taking a break with " + guest.getName() : guarded ? "resting, can't dig here: somebody's blocks nearby" : "resting in the mine";
             stopDigging();
             path.clear();
             target = null;
@@ -1351,6 +1462,7 @@ final class Pal {
         if (advance(false)) return;
         if (branch()) return;
         mine.spent = true;
+        guarded = mine.end.equals(mine.den) && inhabited(feet());
         noNightUntil = tick + 12000;
     }
 
@@ -1663,8 +1775,11 @@ final class Pal {
             for (int up = 2; up <= 3; up++) {
                 Block above = feet.getRelative(0, up, 0);
                 if (above.isPassable()) continue;
+                boolean allowed = canBurrow(above) || FILLER.contains(above.getType());
+                // there is still room for a jump below the second one
+                if (!allowed && up == 3) continue;
                 stop();
-                dig(above);
+                if (allowed) dig(above); else doing = "stuck, somebody's blocks are above";
                 return;
             }
             if (findSlot(i -> FILLER.contains(i.getType())) < 0) {
@@ -1677,9 +1792,18 @@ final class Pal {
                 }
                 return;
             }
-            if (!centered(here())) return;
         }
-        // jump and put a block under the feet
+        rise();
+    }
+
+    /** Jumps and puts a block under the feet. */
+    private void rise() {
+        if (body.onGround() && !centered(here())) return;
+        // its own light stands where the block has to go
+        if (body.onGround() && feet().getType() == Material.TORCH) {
+            player().breakBlock(feet());
+            return;
+        }
         body.steer(0f, true, false);
         Location l = player().getLocation();
         Block below = l.clone().subtract(0, 1, 0).getBlock();
@@ -1877,6 +2001,7 @@ final class Pal {
         target = null;
         burrow = null;
         leaving = false;
+        ledge = null;
         packing = false;
         stop();
     }
