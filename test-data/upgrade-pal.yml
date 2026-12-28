@@ -1,0 +1,43 @@
+# State for `./test-server.sh upgrade`, in the format of 0.5.0: every value differs from its default.
+# Hunger 15 without food, so that the bot neither heals nor eats. Extend it when Pal saves something new.
+active: true
+name: Tester
+order: STAY
+idle: false
+mine:
+  den:
+  - 12
+  - -60
+  - 7
+  end:
+  - 14
+  - -63
+  - 9
+  state:
+  - 1
+  - 2
+  - 3
+  below: false
+  spent: true
+  cells: 12,-60,7 12,-59,7 13,-61,7 14,-62,8 14,-63,9
+station:
+  ==: org.bukkit.Location
+  world_key: minecraft:overworld
+  x: 13.0
+  y: -60.0
+  z: 7.0
+  pitch: 0.0
+  yaw: 0.0
+location:
+  ==: org.bukkit.Location
+  world_key: minecraft:overworld
+  x: 10.5
+  y: -60.0
+  z: 5.5
+  pitch: 10.0
+  yaw: 90.0
+items: AQAAACsAAABtH4sIAAAAAAAA/0XLQQqDMBAF0F9DQeKmIPQwXfcMbmWYjDJIZkKM0Nt4Vd11/14EAoYvNZqk7uoGjGePThPeWU240tI+Wt3morzRTwKe7Ic1AI+IyJ6Lm1jbA17/kSjTKrdJwAW+Agr4ZAAAAAAAAFIfiwgAAAAAAAD/42JgYGbgdkksSQxLLSrOzM9jYBCez8HAlJnCIJqbmZeaXJSYVmKVnJ+UlJNaXJKfl8rMwJqcX5pXwsDAoMoAAOI0ILQ+AAAAAAAATh+LCAAAAAAAAP/jYmBgZuB2SSxJDEstKs7Mz2NgEJ7PwcCUmcIgmJuZl5pclJhWYpWfmB2fk5/OzMCanF+aV8LAwMDKAAC/kk7UOgAAAAAAAEkfiwgAAAAAAAD/42JgYGbgdkksSQxLLSrOzM9jYBCez8HAlJnCwJebmZeaXJSYVmKVnJ+Yw8zAmpxfmlfCANIBANpi/qo3AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG0fiwgAAAAAAAD/RctBDkAwEAXQTyOR2khsncTaGWxl0g6a6FTacR5XZWf/ngUMupmUFs4lJAGGp0UdPMYYhF2mTaeTSQ/Oqzu46HWSskHj0i0KoLKwLsUrCYsWg/5/niLt/BkLvIh6RK1qAAAAAAAAAAAAAAAAAAAAAAAAAA==
+health: 11.0
+hunger: 15
+saturation: 2.5
+experience: 42
