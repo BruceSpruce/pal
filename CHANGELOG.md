@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-28
+
 ### Fixed
 
 - Jeff no longer stands still for good in an abandoned mineshaft or in an open hole: he climbs or digs his way out, also with `/pal follow`. Planks and rails of a mineshaft no longer count as somebody's house, but he still does not break them.
@@ -15,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `/pal status` says when he cannot dig because somebody's blocks are nearby.
+
+### Upgrading
+
+- Replace the JAR in `plugins` and restart; the saved bot stays.
 
 ## [0.5.1] - 2026-12-28
 
@@ -42,6 +48,7 @@ The first public release. It needs Paper 26.3 (build 278) and Java 25; the plugi
 - He leaves alone log walls without natural leaves, named and leashed animals, and rock near planks, doors, beds, chests and similar blocks.
 - Commands for operators (`pal.admin`): `/pal spawn`, `auto`, `follow`, `stay`, `idle`, `status` and `remove`.
 
-[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/BruceSpruce/pal/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/BruceSpruce/pal/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BruceSpruce/pal/releases/tag/v0.5.0
