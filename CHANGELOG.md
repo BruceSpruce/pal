@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-28
+
 ### Fixed
 
 - Spawning a bot with another name no longer deletes the items, experience and mine of the saved one. Every bot is kept, and `/pal spawn` without a name brings back the last one instead of always Jeff.
+
+### Upgrading
+
+- Replace the JAR in `plugins` and restart; the saved bot from 0.5.0 stays. Bots that 0.5.0 has already overwritten cannot be recovered.
 
 ## [0.5.0] - 2026-12-28
 
@@ -26,5 +32,6 @@ The first public release. It needs Paper 26.3 (build 278) and Java 25; the plugi
 - He leaves alone log walls without natural leaves, named and leashed animals, and rock near planks, doors, beds, chests and similar blocks.
 - Commands for operators (`pal.admin`): `/pal spawn`, `auto`, `follow`, `stay`, `idle`, `status` and `remove`.
 
-[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/BruceSpruce/pal/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BruceSpruce/pal/releases/tag/v0.5.0
