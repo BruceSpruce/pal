@@ -30,11 +30,17 @@ flat() {
     }' "$1" | sort
 }
 
+# upgrade_errors <version>: saves the log of the server and prints what Pal reported as broken
+upgrade_errors() {
+  docker logs "pal-upgrade-$1" >"$UPGRADE/$1/server.log" 2>&1
+  grep -m 5 -E 'io\.github\.brucespruce|while enabling Pal|\[Pal\] Could not' "$UPGRADE/$1/server.log"
+}
+
 # upgrade_start <version> <jar>: starts the server of this version with the JAR and waits for the bot
 upgrade_start() {
   local name="pal-upgrade-$1" dir="$UPGRADE/$1"
   rm -f "$dir"/plugins/pal-*.jar
-  cp "$2" "$dir/plugins/"
+  cp "$2" "$dir/plugins/" || return 1
   docker run -d --rm --name "$name" -v "$PWD/$dir:/data" -e UID="$(id -u)" -e GID="$(id -g)" \
     -e EULA="$EULA" -e TYPE=PAPER -e VERSION=26.3 -e PAPER_BUILD=278 -e MEMORY=2G -e DIFFICULTY=easy \
     -e LEVEL_TYPE=FLAT itzg/minecraft-server:2026.12.1-java25 >/dev/null || return 1
@@ -42,9 +48,8 @@ upgrade_start() {
     docker logs "$name" >"$dir/server.log" 2>&1 || break
     if grep -q 'Done (' "$dir/server.log"; then
       sleep 1 # the bot comes back in the first tick
-      docker logs "$name" >"$dir/server.log" 2>&1
+      if upgrade_errors "$1"; then return 1; fi
       grep -q 'Back after restart' "$dir/server.log" || { echo "  no \"Back after restart\" with ${2##*/}"; return 1; }
-      if grep -E 'io\.github\.brucespruce|while enabling Pal|\[Pal\] Could not' "$dir/server.log"; then return 1; fi
       return
     fi
     sleep 1
@@ -74,8 +79,8 @@ upgrade_check() {
   docker stop "$name" >/dev/null
   while docker container inspect "$name" >/dev/null 2>&1; do sleep 0.2; done
   flat "$state" >"$dir/before.txt"
-  for key in items mine.cells station.x; do
-    grep -q "^$key: " "$dir/before.txt" || { echo "  $1 itself did not keep $key, the check proves nothing"; return 1; }
+  for key in items mine.cells "mine.below: true" station.x; do
+    grep -q "^$key" "$dir/before.txt" || { echo "  $1 itself did not keep $key, the check proves nothing"; return 1; }
   done
   bot=$(sed -n 's/^name: //p' "$dir/before.txt")
 
@@ -84,22 +89,27 @@ upgrade_check() {
   expect "$bot: staying [STAY]" "pal status"
   expect "online: off." "pal idle"
   expect "$bot left" "pal remove"
+  grep -q '^active: false' "$state" || { echo "  /pal remove did not save pal.yml"; failed=1; }
   flat "$state" >"$dir/after.txt"
   lost=$(comm -23 "$dir/before.txt" "$dir/after.txt" | cut -c1-200)
   [ -z "$lost" ] || { echo "  lost or changed:"; sed 's/^/    /' <<<"$lost"; failed=1; }
 
   expect "[AUTO]" "pal spawn $bot"
   expect "[FOLLOW]" "pal follow"
+  sleep 2 # errors in a tick show up only in the log
   expect "[STAY]" "pal stay"
   expect "[AUTO]" "pal auto"
+  sleep 2
   expect "online: on." "pal idle on"
   expect "online: off." "pal idle off"
   expect "$bot: " "pal status"
   expect "$bot left" "pal remove"
+  if upgrade_errors "$1"; then failed=1; fi
   return "$failed"
 }
 
 upgrade_cleanup() {
+  trap '' INT TERM # a second Ctrl+C must not stop the clean-up
   local jobs
   jobs=$(jobs -p)
   [ -z "$jobs" ] || kill $jobs 2>/dev/null || true
@@ -143,7 +153,10 @@ case "${1:-}" in
     for v in "${versions[@]}"; do
       [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $v" >&2; exit 1; }
       jar="$UPGRADE/jars/pal-$v.jar"
-      [ -f "$jar" ] || { curl -sSfL -o "$jar.part" "$RELEASES/download/v$v/pal-$v.jar" && mv "$jar.part" "$jar"; }
+      if [ ! -f "$jar" ]; then
+        curl -sSfL -o "$jar.part" "$RELEASES/download/v$v/pal-$v.jar"
+        mv "$jar.part" "$jar"
+      fi
     done
     pids=()
     for v in "${versions[@]}"; do

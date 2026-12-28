@@ -53,6 +53,7 @@ All of them need the `pal.admin` permission (operators by default).
 
 ## Known limits
 
+- Only the last bot is saved: to get him back after `/pal remove`, spawn him with the same name. Another name replaces him, and his items are gone.
 - One bot per server, Overworld only.
 - On the open sea he finds no shelter and swims all night.
 - Not tested together with land claim plugins yet.
