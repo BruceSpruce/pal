@@ -20,13 +20,22 @@ He leaves alone: log walls without natural leaves, named and leashed animals, an
 ## Requirements
 
 - Paper **26.3** (build 278) with Java 25. The plugin uses server internals, so other versions need a rebuild.
-- Docker, only to build it.
 
-## Build and install
+## Install
+
+1. Download `pal-<version>.jar` from the [latest release](https://github.com/BruceSpruce/pal/releases/latest).
+2. Copy it to the `plugins` directory of the server.
+3. Restart the server, then run `/pal spawn` as an operator.
+
+To update, delete the old `pal-<version>.jar` from `plugins`, copy the new one there and restart. Keep the directory `plugins/Pal`: it holds the bot with his items and orders. The [changelog](CHANGELOG.md) lists what is new.
+
+## Build
+
+You need Docker:
 
     ./gradle.sh build
 
-Copy `build/libs/pal-<version>.jar` to the `plugins` directory of the server and restart it.
+The plugin is then in `build/libs/pal-<version>.jar`.
 
 ## Commands
 
