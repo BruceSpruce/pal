@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.5.0] - 2026-12-28
+
+The first public release. It needs Paper 26.3 (build 278) and Java 25; the plugin uses server internals, so other Paper versions need a rebuild.
+
+### Added
+
+- One bot player, by default called Jeff. He is a real server player: he has an inventory, gets hungry, takes damage, wears out his tools and follows the same rules as everybody else.
+- By day he chops trees, hunts, cooks, crafts tools, mines stone and coal, visits players and wanders around.
+- At night he closes himself in a shelter, digs stairs down from it and mines for iron. He only takes ore that he can see and does not break into caves.
+- Wooden, stone and iron tools, leather and iron armour, bow and arrows.
+- He fights back, shoots from a distance, and runs from creepers and when he is badly hurt.
+- He hides and waits when nobody is online; `/pal idle off` turns this off.
+- After a server restart he comes back to the same place with the same items, health and orders.
+- He leaves alone log walls without natural leaves, named and leashed animals, and rock near planks, doors, beds, chests and similar blocks.
+- Commands for operators (`pal.admin`): `/pal spawn`, `auto`, `follow`, `stay`, `idle`, `status` and `remove`.
+
+[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/BruceSpruce/pal/releases/tag/v0.5.0
