@@ -5,12 +5,15 @@
 #   ./test-server.sh stop
 #   EULA=TRUE ./test-server.sh upgrade  checks that an update from 0.5.0 and from the latest release
 #                                       keeps the bot; other versions: upgrade <version>...
+#   EULA=TRUE ./test-server.sh protection [pal.jar]
+#                                       checks that the bot gets out of a hole in the spawn protection
 # EULA=TRUE means that you accept https://aka.ms/MinecraftEULA
 set -euo pipefail
 cd "$(dirname "$0")"
 NAME=pal-test
 RELEASES=https://github.com/BruceSpruce/pal/releases
 UPGRADE=.test-server-upgrade
+PROTECTION=pal-protection
 
 # Prints pal.yml with one "path: value" per line, so that a lost line names its value. /pal remove changes "active".
 flat() {
@@ -130,6 +133,112 @@ upgrade_cleanup() {
   for v in "${versions[@]}"; do docker rm -f "pal-upgrade-$v" >/dev/null 2>&1 || true; done
 }
 
+# protection_rcon <command>
+protection_rcon() { docker exec "$PROTECTION" rcon-cli -- "$*" 2>&1; }
+
+# protection_block <x> <y> <z> <block>: whether this block is there
+protection_block() { [[ "$(protection_rcon "execute if block $*")" == *passed* ]]; }
+
+# protection_height: prints the height of the bot's feet
+protection_height() {
+  local status
+  status=$(protection_rcon pal status) || true
+  [[ "$status" =~ \ at\ (-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+) ]] && echo "${BASH_REMATCH[2]}"
+}
+
+# protection_start <data directory> <jar>: starts a fresh flat world, grass at -61 and bedrock at -64
+protection_start() {
+  mkdir "$1/plugins"
+  cp "$2" "$1/plugins/"
+  # the protection works only on a server with an operator
+  echo '[{"uuid":"00000000-0000-4000-8000-000000000001","name":"Operator","level":4,"bypassesPlayerLimit":false}]' >"$1/ops.json"
+  docker rm -f "$PROTECTION" >/dev/null 2>&1 || true
+  docker run -d --rm --name "$PROTECTION" -v "$1:/data" -e UID="$(id -u)" -e GID="$(id -g)" \
+    -e EULA="$EULA" -e TYPE=PAPER -e VERSION=26.3 -e PAPER_BUILD=278 -e MEMORY=2G -e DIFFICULTY=easy \
+    -e LEVEL_TYPE=FLAT -e GENERATE_STRUCTURES=false -e SPAWN_PROTECTION=16 \
+    itzg/minecraft-server:2026.12.1-java25 >/dev/null
+  for _ in $(seq 1 180); do
+    docker logs "$PROTECTION" >"$1/server.log" 2>&1 || break
+    if grep -q 'Done (' "$1/server.log"; then
+      sleep 1
+      protection_rcon gamerule spawn_monsters false >/dev/null
+      protection_rcon gamerule advance_time false >/dev/null
+      protection_rcon setworldspawn 0 -60 0 >/dev/null
+      return
+    fi
+    sleep 1
+  done
+  echo "the server did not start, see $1/server.log" >&2
+  return 1
+}
+
+# protection_hole <x> <z>: repairs the ground and puts a new bot with some dirt into a hole 1 x 1 x 3, on STAY
+protection_hole() {
+  local x=$1 z=$2
+  layer() { protection_rcon "fill $((x - 20)) $1 $((z - 20)) $((x + 20)) $2 $((z + 20)) $3"; }
+  protection_rcon pal remove >/dev/null || true
+  protection_rcon pal spawn Jeff >/dev/null
+  protection_rcon pal stay >/dev/null
+  sleep 2 # the chunks around it have to be loaded
+  {
+    layer -63 -62 dirt
+    layer -61 -61 grass_block
+    layer -60 -57 air
+    protection_rcon "fill $x -63 $z $x -61 $z air"
+    protection_rcon clear Jeff
+    protection_rcon give Jeff dirt 16
+    protection_rcon "tp Jeff $x.5 -63 $z.5"
+  } >/dev/null
+  sleep 1
+  protection_block "$x" -61 "$z" air && protection_block "$((x + 1))" -61 "$z" grass_block && [ "$(protection_height)" = -63 ] && return
+  echo "  could not put the bot into a hole: $(protection_rcon pal status)"
+  return 1
+}
+
+# protection_closes <x> <z>: whether the bot closes a hole here over its head within 10 seconds
+protection_closes() {
+  protection_rcon pal idle on >/dev/null
+  protection_rcon pal auto >/dev/null
+  for _ in $(seq 1 10); do
+    sleep 1
+    protection_block "$1" -61 "$2" air || return 0
+  done
+  return 1
+}
+
+# protection_active: the bot can close a hole outside the area, but not inside
+protection_active() {
+  protection_hole 40 40 || return 1
+  protection_closes 40 40 || { echo "  the bot does not close a hole outside the area either"; return 1; }
+  protection_hole 5 5 || return 1
+  if protection_closes 5 5; then echo "  the bot can place blocks inside the area"; return 1; fi
+}
+
+# protection_scenario <name> <day|night> <idle on|off> <order>: the bot has to stand on the surface within a minute
+protection_scenario() {
+  local up=0
+  if protection_hole 5 5; then
+    protection_rcon time set "$2" >/dev/null
+    protection_rcon pal idle "$3" >/dev/null
+    protection_rcon pal "$4" >/dev/null
+    for _ in $(seq 1 60); do
+      sleep 1
+      # twice in a row, so that a jump does not count
+      if [ "$(protection_height)" = -60 ]; then up=$((up + 1)); else up=0; fi
+      if [ "$up" -ge 2 ]; then echo "$1: OK"; return; fi
+    done
+    echo "  $(protection_rcon pal status)"
+  fi
+  echo "$1: FAILED"
+  return 1
+}
+
+protection_cleanup() {
+  trap '' INT TERM
+  docker logs "$PROTECTION" >"$data/server.log" 2>&1 || true
+  docker rm -f "$PROTECTION" >/dev/null 2>&1 || true
+}
+
 case "${1:-}" in
   start)
     : "${EULA:?set EULA=TRUE to accept the Minecraft EULA}"
@@ -183,6 +292,29 @@ case "${1:-}" in
       v=${versions[$i]}
       if wait "${pids[$i]}"; then echo "$v -> $new: OK"; else echo "$v -> $new: FAILED"; cat "$UPGRADE/$v/result.txt"; code=1; fi
     done
+    exit "$code" ;;
+  protection)
+    : "${EULA:?set EULA=TRUE to accept the Minecraft EULA}"
+    jar=${2:-}
+    if [ -z "$jar" ]; then
+      ./gradle.sh -q build
+      jar="build/libs/pal-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).jar"
+    fi
+    [ -f "$jar" ] || { echo "no such file: $jar" >&2; exit 1; }
+    data=$(mktemp -d "${TMPDIR:-/tmp}/pal-protection-XXXXXX")
+    trap protection_cleanup EXIT
+    trap 'exit 130' INT TERM
+    echo "${jar##*/}, data and log in $data"
+    protection_start "$data" "$jar"
+    protection_active || { echo "spawn protection not confirmed, the check proves nothing" >&2; exit 1; }
+    echo "spawn protection is active"
+    code=0
+    protection_scenario "by day, AUTO" day off auto || code=1
+    protection_scenario "at night, AUTO" night off auto || code=1
+    protection_scenario "FOLLOW" day off follow || code=1
+    protection_scenario "idle, nobody online" day on auto || code=1
+    docker logs "$PROTECTION" >"$data/server.log" 2>&1
+    if grep -m 5 -E 'io\.github\.brucespruce|while enabling Pal|\[Pal\] Could not' "$data/server.log"; then code=1; fi
     exit "$code" ;;
   *) grep '^#  ' "$0"; exit 1 ;;
 esac

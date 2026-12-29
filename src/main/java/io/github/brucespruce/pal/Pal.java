@@ -144,6 +144,18 @@ final class Pal {
     /** A higher place right next to it, climbed by putting blocks under the feet. */
     private Pos ledge;
     private int ledgeEnd, noLedgeUntil;
+    /** Blocks that did not appear, in a row, and when the last one was counted. */
+    private int refused, lastRefused;
+    /** Where blocks were refused; no shelter is dug around it until the given tick. */
+    private Pos noBlocksAt;
+    private int noBlocksUntil;
+    /** Leaving such a place by digging only; nothing else is done until it is out. */
+    private boolean digOut;
+    /** Look for a path out before digging on. */
+    private boolean look;
+    /** End of the path that leads out. */
+    private Pos exit;
+    private int nextDigOut;
     /** Somebody's blocks are the reason why it cannot dig here. */
     private boolean guarded;
     /** Parts of old mineshafts by chunk. */
@@ -175,6 +187,7 @@ final class Pal {
     void order(Order o) {
         order = o;
         trapped = 0;
+        nextDigOut = 0;
         reset();
         goalEnd = 0;
     }
@@ -233,6 +246,8 @@ final class Pal {
             stop();
             return;
         }
+        // before the pit: after the first step up it does not stand in one any more
+        if (digOut()) return;
         boolean alone = alone();
         boolean hide = alone || order == Order.AUTO && !player().getWorld().isDayTime();
         if (mine.below && !hide && station == null && !(order == Order.FOLLOW && guest(8) != null)) {
@@ -1227,22 +1242,8 @@ final class Pal {
             } else rise();
             return;
         }
-        if (!body.onGround()) return;
+        if (!body.onGround() || digStep()) return;
         Block feet = feet();
-        for (int i = 0; i < 4; i++) {
-            BlockFace side = SIDES[(shaftSide + i) % 4];
-            if (!stepUp(feet, side)) continue;
-            Block floor = feet.getRelative(side);
-            shaftSide = (shaftSide + i) % 4;
-            for (Block b : new Block[] {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)}) {
-                if (b.isPassable()) continue;
-                stop();
-                dig(b);
-                return;
-            }
-            path.add(pos(floor.getLocation().add(0, 1, 0)));
-            return;
-        }
         // open space around, but the walls are too high: build the step
         stop();
         if (tick % 5 != 0) return;
@@ -1261,18 +1262,111 @@ final class Pal {
                 return;
             }
         }
-        // no safe direction here: start from the nearest place that has one
-        Pos from = here();
-        Deque<Pos> found = Navigation.find(player().getWorld(), from, from, p -> !p.equals(from) && canStepUp(p));
-        if (found != null) {
-            path = found;
-            return;
-        }
+        if (goToStep()) return;
         // go back to normal life and try again later
         trapped = 0;
         guarded = inhabited(feet);
         shaftSide = ThreadLocalRandom.current().nextInt(4);
         finish();
+    }
+
+    /** Digs one step of stairs up and goes there; false when no side is safe. */
+    private boolean digStep() {
+        Block feet = feet();
+        for (int i = 0; i < 4; i++) {
+            BlockFace side = SIDES[(shaftSide + i) % 4];
+            if (!stepUp(feet, side)) continue;
+            Block floor = feet.getRelative(side);
+            shaftSide = (shaftSide + i) % 4;
+            for (Block b : new Block[] {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)}) {
+                if (b.isPassable()) continue;
+                stop();
+                dig(b);
+                return true;
+            }
+            path.add(pos(floor.getLocation().add(0, 1, 0)));
+            return true;
+        }
+        return false;
+    }
+
+    /** No safe direction here: start from the nearest place that has one. */
+    private boolean goToStep() {
+        Pos from = here();
+        Deque<Pos> found = Navigation.find(player().getWorld(), from, from, p -> !p.equals(from) && canStepUp(p));
+        if (found == null) return false;
+        path = found;
+        return true;
+    }
+
+    /** Out of a hole where blocks are refused, by digging only; true while busy with it. */
+    private boolean digOut() {
+        if (refused >= 3) startDigOut();
+        if (!digOut) return false;
+        if (tick < nextDigOut) {
+            doing = "stuck, can't place or dig here";
+            stop();
+            return true;
+        }
+        doing = "digging a way out, can't place blocks here";
+        if (!path.isEmpty()) {
+            if (!walk()) return true;
+            if (exit != null && here().distance(exit) <= 2) {
+                digOut = false;
+                trapped = 0;
+                guarded = false;
+                finish();
+            }
+            exit = null;
+            look = true;
+            return true;
+        }
+        if (!body.onGround()) return true;
+        if (look) {
+            look = false;
+            if (freeWay()) {
+                exit = path.isEmpty() ? here() : path.peekLast();
+                if (path.isEmpty()) path.add(exit);
+                return true;
+            }
+        }
+        seal.removeIf(b -> !removable(b));
+        if (openSeal()) return true;
+        Block roof = feet().getRelative(0, 2, 0);
+        if (sameColumn(noBlocksAt) && !roof.isPassable() && (canBurrow(roof) || FILLER.contains(roof.getType())) && removable(roof)) {
+            stop();
+            dig(roof);
+            return true;
+        }
+        if (digStep() || goToStep()) return true;
+        stopDigging();
+        nextDigOut = tick + 1200;
+        look = true;
+        // the next attempt also tries what could not be broken now
+        skipped.clear();
+        return true;
+    }
+
+    private void startDigOut() {
+        refused = 0;
+        noBlocksAt = here();
+        noBlocksUntil = tick + 6000;
+        nextDigOut = 0;
+        digOut = true;
+        reset();
+        den = null;
+        if (mine.below && mine.spent) mine.den = null;
+        mine.below = false;
+    }
+
+    /** Close to a place where blocks were refused. */
+    private boolean noBlocks(Pos p) {
+        return noBlocksAt != null && tick < noBlocksUntil && noBlocksAt.distance(p) <= 16;
+    }
+
+    /** Own block that can be taken away under the same limits as natural ground. */
+    private boolean removable(Block b) {
+        return safe(b) && !skipped.containsKey(pos(b.getLocation())) && !inhabited(b);
     }
 
     private boolean freeWay() {
@@ -1376,12 +1470,16 @@ final class Pal {
                 if (tick % 10 == 0) place(wall, side.getOppositeFace());
                 return;
             }
+            if (noBlocks(here())) {
+                startDigOut();
+                return;
+            }
             // too shallow, one block deeper
             Block below = feet.getRelative(BlockFace.DOWN);
             if (body.onGround() && canBurrow(below) && centered(here())) dig(below);
             return;
         }
-        if (shaft != null && shelterInMine()) return;
+        if (shaft != null && !noBlocks(shaft) && shelterInMine()) return;
         if (burrow == null) {
             if (tick < nextPath) {
                 stop();
@@ -1726,7 +1824,7 @@ final class Pal {
         for (BlockFace face : new BlockFace[] {BlockFace.DOWN, BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST}) {
             Block wall = gap.getRelative(face);
             if (!wall.getType().isOccluding()) continue;
-            place(wall, face.getOppositeFace(), i -> FILLER.contains(i.getType()));
+            place(wall, face.getOppositeFace());
             if (gap.getType().isOccluding()) return true;
         }
         return false;
@@ -1763,7 +1861,7 @@ final class Pal {
         Pos h = here();
         if (mine.den != null && !mine.spent && mine.den.distance(h) <= Mine.RADIUS) {
             Pos top = mineEntrance(w);
-            if (top != null && !skipped.containsKey(top)) {
+            if (top != null && !skipped.containsKey(top) && !noBlocks(top)) {
                 Deque<Pos> found = Navigation.find(w, h, top, top::equals);
                 if (found != null) {
                     path = found;
@@ -1779,7 +1877,7 @@ final class Pal {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
                     for (int dy = 2; dy >= -2; dy--) {
                         Pos t = new Pos(h.x() + dx, h.y() + dy, h.z() + dz);
-                        if (skipped.containsKey(t) || !w.isChunkLoaded(t.x() >> 4, t.z() >> 4) || !burrowable(w, t)) continue;
+                        if (skipped.containsKey(t) || noBlocks(t) || !w.isChunkLoaded(t.x() >> 4, t.z() >> 4) || !burrowable(w, t)) continue;
                         Deque<Pos> found = Navigation.find(w, h, t, t::equals);
                         if (found != null) {
                             path = found;
@@ -1838,18 +1936,7 @@ final class Pal {
         leaving = true;
         den = null;
         Block feet = feet();
-        // in the mine the way out is through the blocks placed in the evening
-        seal.removeIf(b -> b.isPassable() || eyes().distance(center(b)) > REACH);
-        if (!seal.isEmpty()) {
-            stop();
-            dig(seal.getLast());
-            if (seal.stream().allMatch(Block::isPassable)) {
-                seal.clear();
-                reset();
-                goalEnd = 0;
-            }
-            return;
-        }
+        if (openSeal()) return;
         if (body.onGround()) {
             if (!walled(feet)) {
                 reset();
@@ -1878,6 +1965,20 @@ final class Pal {
             }
         }
         rise();
+    }
+
+    /** In the mine the way out is through the blocks placed in the evening; true while busy. */
+    private boolean openSeal() {
+        seal.removeIf(b -> b.isPassable() || eyes().distance(center(b)) > REACH);
+        if (seal.isEmpty()) return false;
+        stop();
+        dig(seal.getLast());
+        if (seal.stream().allMatch(Block::isPassable)) {
+            seal.clear();
+            reset();
+            goalEnd = 0;
+        }
+        return true;
     }
 
     /** Jumps and puts a block under the feet. */
@@ -1955,14 +2056,28 @@ final class Pal {
         digProgress = 0;
     }
 
-    private void place(Block against, BlockFace face) {
-        place(against, face, i -> FILLER.contains(i.getType()));
+    /** Closes or climbs with a block of the ground, and counts how often it is refused. */
+    private boolean place(Block against, BlockFace face) {
+        Predicate<ItemStack> filler = i -> FILLER.contains(i.getType());
+        boolean possible = findSlot(filler) >= 0 && against.getRelative(face).isReplaceable();
+        if (place(against, face, filler)) {
+            refused = 0;
+            return true;
+        }
+        // several tries in one jump or at one gap are a single refusal
+        if (possible && (refused == 0 || tick - lastRefused >= 10)) {
+            refused = tick - lastRefused > 200 ? 1 : refused + 1;
+            lastRefused = tick;
+        }
+        return false;
     }
 
-    /** Places an item against the given face, through the normal block placing code and its events. */
-    private void place(Block against, BlockFace face, Predicate<ItemStack> what) {
+    /** Places an item against the given face, through the normal block placing code and its events; true when the block changed. */
+    private boolean place(Block against, BlockFace face, Predicate<ItemStack> what) {
         int slot = findSlot(what);
-        if (slot < 0) return;
+        if (slot < 0) return false;
+        Block target = against.getRelative(face);
+        Material before = target.getType();
         hold(slot);
         Direction dir = Direction.valueOf(face.name());
         BlockPos at = new BlockPos(against.getX(), against.getY(), against.getZ());
@@ -1970,6 +2085,7 @@ final class Pal {
         body.gameMode.useItemOn(body, body.level(), body.getMainHandItem(), InteractionHand.MAIN_HAND,
             new BlockHitResult(point, dir, at, false));
         player().swingMainHand();
+        return target.getType() != before;
     }
 
     private int findSlot(Predicate<ItemStack> wanted) {
@@ -2088,6 +2204,8 @@ final class Pal {
         ledge = null;
         packing = false;
         newcomer = null;
+        exit = null;
+        look = true;
         stop();
     }
 
