@@ -10,9 +10,19 @@ java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(25))
 }
 
+repositories {
+    mavenCentral()
+}
+
 dependencies {
     // includes the Paper API and server internals
     paperweight.paperDevBundle("26.3.build.278-stable")
+    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.withType<JavaCompile>().configureEach {
