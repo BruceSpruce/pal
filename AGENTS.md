@@ -14,7 +14,7 @@ Paper plugin with one autonomous bot player. Code, comments, commands and chat a
 - `./gradle.sh build`: Gradle on Java 25 in Docker, no local JDK needed.
 - `EULA=TRUE ./test-server.sh start`, `./test-server.sh cmd "pal status"`, `./test-server.sh stop`.
 - `EULA=TRUE ./test-server.sh upgrade`: checks that an update from 0.5.0 and from the latest release keeps the bot and the `/pal` commands.
-- `./deploy.sh`: copies the JAR to the server from `.env`. Stop that server first and only when no human is online.
+- `./deploy.sh`: builds, restarts the server from `.env` with the new JAR and checks its log; `./deploy.sh <pal.jar>` installs that JAR. Refuses while a human is online.
 
 ## Releasing
 1. Raise `version` in `build.gradle.kts` and turn `[Unreleased]` in `CHANGELOG.md` into `## [X.Y.Z] - YYYY-MM-DD`; update the links at its bottom.
