@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
@@ -24,6 +25,7 @@ import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Statistic;
 import org.bukkit.Tag;
 import org.bukkit.World;
@@ -59,6 +61,8 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
@@ -99,6 +103,8 @@ final class Pal {
     private static final int STONE_STOCK = 32, LOWEST_Y = 8;
     private static final Set<Material> BAD_FOOD = Set.of(Material.ROTTEN_FLESH, Material.SPIDER_EYE,
         Material.POISONOUS_POTATO, Material.PUFFERFISH, Material.CHORUS_FRUIT, Material.SUSPICIOUS_STEW);
+    /** Mark on a player who has been greeted; it stays there after a restart or the bot's death. */
+    private static final NamespacedKey GREETED = new NamespacedKey("pal", "greeted");
 
     final BotPlayer body;
     private final Planner planner;
@@ -144,6 +150,11 @@ final class Pal {
     private final Map<Long, List<BoundingBox>> mineshafts = new HashMap<>();
     /** Blocks that close the shelter in the mine. */
     private final List<Block> seal = new ArrayList<>();
+    /** New player it is walking to in order to greet them. */
+    private Player newcomer;
+    private int newcomerEnd;
+    /** Players it could not get to, left alone until the given tick. */
+    private final Map<UUID, Integer> notNow = new HashMap<>();
 
     Pal(BotPlayer body, Planner planner) {
         this.body = body;
@@ -245,6 +256,8 @@ final class Pal {
             escape();
             return;
         }
+        // not hiding here means AUTO by day
+        if (!hide && welcome()) return;
         if (tick >= goalEnd || change) nextGoal(hide);
         switch (goal) {
             case WOOD -> chop();
@@ -463,11 +476,82 @@ final class Pal {
         if (p.getLocation().distance(player().getLocation()) <= near) {
             stop();
             lookAt(p.getEyeLocation());
-            if (order == Order.AUTO) say("Hi " + p.getName() + "! I've got " + wood() + " wood, " + stone() + " stone and " + meals() + " meals.");
+            if (order == Order.AUTO && !isNew(p)) say("Hi " + p.getName() + "! I've got " + wood() + " wood, " + stone() + " stone and " + meals() + " meals.");
             return true;
         }
         follow(p.getLocation(), 2);
         return false;
+    }
+
+    /** Walks up to a new player and greets them once; true while busy with it. */
+    private boolean welcome() {
+        if (newcomer == null) {
+            // a station, or what is left of it on the ground, has to be packed first
+            if (tick % 20 != 0 || station != null || packing) return false;
+            Player p = nearestNewcomer();
+            if (p == null) return false;
+            reset();
+            den = null;
+            // whatever ends the approach, a new goal follows
+            goal = Goal.REST;
+            goalEnd = 0;
+            newcomer = p;
+            newcomerEnd = tick + 1200;
+        }
+        Player p = newcomer;
+        doing = "going to greet " + p.getName();
+        boolean there = canMeet(p);
+        if (there && p.getLocation().distance(player().getLocation()) <= 3) {
+            greet(p);
+            finish();
+        } else if (!there || tick >= newcomerEnd) {
+            notNow.put(p.getUniqueId(), tick + 6000);
+            finish();
+        } else follow(p.getLocation(), 2);
+        return true;
+    }
+
+    private Player nearestNewcomer() {
+        notNow.values().removeIf(t -> t <= tick);
+        List<Greeting.Seen<Player>> seen = new ArrayList<>();
+        for (Player p : player().getWorld().getPlayers()) {
+            // the line of sight is the expensive part, so it comes last
+            if (!canMeet(p) || notNow.containsKey(p.getUniqueId()) || !isNew(p) || !player().hasLineOfSight(p)) continue;
+            seen.add(new Greeting.Seen<>(p, played(p), greeted(p), p.getLocation().distance(player().getLocation())));
+        }
+        return Greeting.nearest(seen);
+    }
+
+    /** Somebody it may walk up to; whether something stands in between does not matter here. */
+    private boolean canMeet(Player p) {
+        return isHuman(p) && p.isConnected() && !p.isDead() && p.getGameMode() != GameMode.SPECTATOR
+            && p.getWorld() == player().getWorld() && p.getLocation().distance(player().getLocation()) <= 64
+            && player().canSee(p) && !p.hasPotionEffect(PotionEffectType.INVISIBILITY);
+    }
+
+    private static boolean isNew(Player p) {
+        return Greeting.isNew(played(p), greeted(p));
+    }
+
+    /** Play time in ticks, despite the name of the statistic. */
+    private static int played(Player p) {
+        return p.getStatistic(Statistic.PLAY_ONE_MINUTE);
+    }
+
+    private static boolean greeted(Player p) {
+        return p.getPersistentDataContainer().has(GREETED);
+    }
+
+    /** Only people nearby can read it; the next say() waits as usual. */
+    private void greet(Player p) {
+        stop();
+        lookAt(p.getEyeLocation());
+        lastChat = tick;
+        Component text = line(Greeting.text(p.getName(), player().getName()));
+        for (Player near : player().getWorld().getPlayers()) {
+            if (near.getLocation().distance(player().getLocation()) <= 32) near.sendMessage(text);
+        }
+        p.getPersistentDataContainer().set(GREETED, PersistentDataType.BOOLEAN, true);
     }
 
     private void follow(Location target, double near) {
@@ -2003,6 +2087,7 @@ final class Pal {
         leaving = false;
         ledge = null;
         packing = false;
+        newcomer = null;
         stop();
     }
 
@@ -2081,7 +2166,11 @@ final class Pal {
     private void say(String text) {
         if (tick - lastChat < 600) return;
         lastChat = tick;
-        Bukkit.broadcast(Component.text("<" + player().getName() + "> " + text));
+        Bukkit.broadcast(line(text));
+    }
+
+    private Component line(String text) {
+        return Component.text("<" + player().getName() + "> " + text);
     }
 
     private void showCracks(Block b, float progress) {
