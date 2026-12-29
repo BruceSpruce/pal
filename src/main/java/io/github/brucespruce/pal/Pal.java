@@ -23,6 +23,7 @@ import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -158,6 +159,10 @@ final class Pal {
     /** End of the path that leads out. */
     private Pos exit;
     private int nextDigOut;
+    /** Walks to another place to dig from, in one attempt. */
+    private int detours;
+    /** No new search for a shelter until this tick, also after a reset. */
+    private int noSearchUntil;
     /** What it says while it walks to a place where it may place blocks, null otherwise. */
     private String away;
     private int noLeaveUntil;
@@ -1401,7 +1406,13 @@ final class Pal {
             dig(roof);
             return true;
         }
-        if (digStep() || goToStep()) return true;
+        if (digStep()) return true;
+        if (++detours <= 8 && goToStep()) {
+            // these stairs led nowhere: another side next time
+            shaftSide = (shaftSide + 1) % 4;
+            return true;
+        }
+        detours = 0;
         stopDigging();
         nextDigOut = tick + 1200;
         look = true;
@@ -1415,11 +1426,27 @@ final class Pal {
         noBlocksAt = here();
         noBlocksUntil = tick + 6000;
         nextDigOut = 0;
+        detours = 0;
         digOut = true;
         reset();
         den = null;
         if (mine.below && mine.spent) mine.den = null;
         mine.below = false;
+    }
+
+    /** The ground is higher on all four sides, too high for a jump. */
+    private boolean sunk() {
+        Pos h = here();
+        World w = player().getWorld();
+        for (BlockFace side : SIDES) {
+            boolean higher = false;
+            for (int i = 1; i <= 8 && !higher; i++) {
+                int x = h.x() + side.getModX() * i, z = h.z() + side.getModZ() * i;
+                higher = w.isChunkLoaded(x >> 4, z >> 4) && w.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING_NO_LEAVES) > h.y();
+            }
+            if (!higher) return false;
+        }
+        return true;
     }
 
     /** Close to a place where blocks were refused. */
@@ -1575,13 +1602,20 @@ final class Pal {
         }
         if (shaft != null && !blocked(shaft) && shelterInMine()) return;
         if (burrow == null) {
-            if (tick < nextPath) {
+            if (tick < Math.max(nextPath, noSearchUntil)) {
                 stop();
                 return;
             }
             nextPath = tick + 40;
             doing = "looking for shelter";
-            if (blocked(here()) && leaveArea()) return;
+            if (blocked(here())) {
+                if (leaveArea()) return;
+                // a wider hole, or stairs half way up
+                if (body.onGround() && sunk()) {
+                    startDigOut();
+                    return;
+                }
+            }
             burrow = findBurrow();
             if (burrow == null) {
                 // with nobody online do not travel far: a few tries, then wait on the spot
@@ -1589,7 +1623,10 @@ final class Pal {
                     doing = "waiting, nobody online";
                     nextPath = tick + 200;
                     stop();
-                } else startWander();
+                } else {
+                    startWander();
+                    if (goal != Goal.WANDER) noSearchUntil = tick + 40;
+                }
                 return;
             }
         }
@@ -2051,7 +2088,8 @@ final class Pal {
                 // there is still room for a jump below the second one
                 if (!allowed && up == 3) continue;
                 stop();
-                if (allowed) dig(above); else doing = "stuck, somebody's blocks are above";
+                if (!allowed) doing = "stuck, somebody's blocks are above";
+                else if (dig(above) == Dig.FAILED) startDigOut();
                 return;
             }
             if (findSlot(i -> FILLER.contains(i.getType())) < 0) {
@@ -2059,7 +2097,7 @@ final class Pal {
                 stop();
                 for (BlockFace side : SIDES) {
                     if (!SOIL.contains(feet.getRelative(side).getType())) continue;
-                    dig(feet.getRelative(side));
+                    if (dig(feet.getRelative(side)) == Dig.FAILED) startDigOut();
                     return;
                 }
                 return;
@@ -2073,7 +2111,11 @@ final class Pal {
         seal.removeIf(b -> b.isPassable() || eyes().distance(center(b)) > REACH || !digOut && !mayUse(b));
         if (seal.isEmpty()) return false;
         stop();
-        dig(seal.getLast());
+        if (dig(seal.getLast()) == Dig.FAILED && !digOut) {
+            // refused here as well
+            startDigOut();
+            return true;
+        }
         if (seal.stream().allMatch(Block::isPassable)) {
             seal.clear();
             reset();
@@ -2174,12 +2216,16 @@ final class Pal {
             refused = 0;
             return true;
         }
-        // several tries in one jump or at one gap are a single refusal
-        if (possible && (refused == 0 || tick - lastRefused >= 10)) {
+        // several tries in one jump or at one gap are a single refusal, somebody standing there is none
+        if (possible && !occupied(against.getRelative(face)) && (refused == 0 || tick - lastRefused >= 10)) {
             refused = tick - lastRefused > 200 ? 1 : refused + 1;
             lastRefused = tick;
         }
         return false;
+    }
+
+    private boolean occupied(Block b) {
+        return !b.getWorld().getNearbyEntities(BoundingBox.of(b), e -> e instanceof LivingEntity && e != player()).isEmpty();
     }
 
     /** Places an item against the given face, through the normal block placing code and its events; true when the block changed. */

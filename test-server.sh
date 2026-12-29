@@ -188,17 +188,17 @@ protection_bot() {
   } >/dev/null
 }
 
-# protection_hole <x> <z>: puts a new bot with some dirt into a hole 1 x 1 x 3, on STAY
+# protection_hole <x> <z> [width]: puts a new bot with some dirt into a hole 3 deep and 1 x 1 or wider, on STAY
 protection_hole() {
-  local x=$1 z=$2
+  local x=$1 z=$2 more=$((${3:-1} - 1))
   protection_bot "$x" "$z" 20
   {
-    protection_rcon "fill $x -63 $z $x -61 $z air"
+    protection_rcon "fill $x -63 $z $((x + more)) -61 $((z + more)) air"
     protection_rcon give Jeff dirt 16
     protection_rcon "tp Jeff $x.5 -63 $z.5"
   } >/dev/null
   sleep 1
-  protection_block "$x" -61 "$z" air && protection_block "$((x + 1))" -61 "$z" grass_block && [ "$(protection_height)" = -63 ] && return
+  protection_block "$x" -61 "$z" air && protection_block "$((x + more + 1))" -61 "$z" grass_block && [ "$(protection_height)" = -63 ] && return
   echo "  could not put the bot into a hole: $(protection_rcon pal status)"
   return 1
 }
@@ -223,10 +223,10 @@ protection_active() {
   if protection_closes 5 5; then echo "  the bot can place blocks inside the area"; return 1; fi
 }
 
-# protection_scenario <name> <day|night> <idle on|off> <order>: the bot has to stand on the surface within a minute
+# protection_scenario <name> <day|night> <idle on|off> <order> [width of the hole]: the bot has to stand on the surface within a minute
 protection_scenario() {
   local up=0
-  if protection_hole 5 5; then
+  if protection_hole 5 5 "${5:-1}"; then
     protection_rcon time set "$2" >/dev/null
     protection_rcon pal idle "$3" >/dev/null
     protection_rcon pal "$4" >/dev/null
@@ -295,8 +295,10 @@ protection_run() {
     protection_scenario "by day, AUTO" day off auto || code=1
     protection_scenario "at night, AUTO" night off auto || code=1
     protection_scenario "FOLLOW" day off follow || code=1
+    protection_scenario "wide hole at night, AUTO" night off auto 2 || code=1
   else
     protection_scenario "idle, nobody online" day on auto || code=1
+    protection_scenario "wide hole, idle, nobody online" day on auto 2 || code=1
     protection_area "from the spawn at night, AUTO" night off || code=1
     protection_area "from the spawn, idle, nobody online" day on || code=1
   fi

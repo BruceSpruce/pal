@@ -3,7 +3,7 @@
 Paper plugin with one autonomous bot player. Code, comments, commands and chat are in English.
 
 ## Rules
-- Fair play: no teleporting, no items out of nothing, no looking for ore through walls. Recipes via `Bukkit.craftItem`, blocks via `breakBlock` / `useItemOn`, so that land protection applies. The server does not check the spawn protection when the bot digs: choose blocks only where `mayUse` allows them, and shelters where `mayBuild` does. Only the way out of a hole may dig there.
+- Fair play: no teleporting, no items out of nothing, no looking for ore through walls. Recipes via `Bukkit.craftItem`, blocks via `breakBlock` / `useItemOn`, so that land protection applies. The server does not check the spawn protection when the bot digs: choose blocks only where `mayUse` allows them, and shelters where `mayBuild` does. Only the stairs up may dig there, when no path leads out.
 - Never damage what players built; keep the checks in `isTree`, `inhabited`, `nearestPrey` and `clearShot`.
 - `Pal.tick()` runs on the main thread every tick. Path and block searches are throttled with `nextPath`.
 - Never block the main thread: Jev and other network calls run asynchronously, and results return to the main thread before touching the world.
