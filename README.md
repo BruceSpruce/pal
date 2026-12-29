@@ -15,7 +15,7 @@ Jeff is a real server player, not an NPC. He has an inventory, gets hungry, take
 - **Nobody online:** hides and waits, so he does not explore the world without you (can be turned off).
 - **After a restart:** comes back to the same place with the same items, health and orders.
 
-He leaves alone: log walls without natural leaves, named and leashed animals, and rock within 4 blocks of planks, doors, beds, chests and similar. The planks and rails of an abandoned mineshaft do not keep him from digging next to them, but he does not break them either. He does hunt unnamed farm animals and may dig near a house carved in bare rock, so protect those with a land claim plugin.
+He leaves alone: log walls without natural leaves, named and leashed animals, and rock within 4 blocks of planks, doors, beds, chests and similar. The planks and rails of an abandoned mineshaft do not keep him from digging next to them, but he does not break them either. In the spawn protection (`spawn-protection` in `server.properties`) he breaks and places nothing, like any player who is not an operator, and spends the night outside it; only when he sits in a hole there does he dig his way out. He does hunt unnamed farm animals and may dig near a house carved in bare rock, so protect those with a land claim plugin.
 
 ## Requirements
 

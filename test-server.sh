@@ -7,13 +7,13 @@
 #                                       keeps the bot; other versions: upgrade <version>...
 #   EULA=TRUE ./test-server.sh protection [pal.jar]
 #                                       checks that the bot gets out of a hole in the spawn protection
+#                                       and digs its shelter outside it
 # EULA=TRUE means that you accept https://aka.ms/MinecraftEULA
 set -euo pipefail
 cd "$(dirname "$0")"
 NAME=pal-test
 RELEASES=https://github.com/BruceSpruce/pal/releases
 UPGRADE=.test-server-upgrade
-PROTECTION=pal-protection
 
 # Prints pal.yml with one "path: value" per line, so that a lost line names its value. /pal remove changes "active".
 flat() {
@@ -152,11 +152,10 @@ protection_start() {
   cp "$2" "$1/plugins/"
   # the protection works only on a server with an operator
   echo '[{"uuid":"00000000-0000-4000-8000-000000000001","name":"Operator","level":4,"bypassesPlayerLimit":false}]' >"$1/ops.json"
-  docker rm -f "$PROTECTION" >/dev/null 2>&1 || true
   docker run -d --rm --name "$PROTECTION" -v "$1:/data" -e UID="$(id -u)" -e GID="$(id -g)" \
     -e EULA="$EULA" -e TYPE=PAPER -e VERSION=26.3 -e PAPER_BUILD=278 -e MEMORY=2G -e DIFFICULTY=easy \
     -e LEVEL_TYPE=FLAT -e GENERATE_STRUCTURES=false -e SPAWN_PROTECTION=16 \
-    itzg/minecraft-server:2026.12.1-java25 >/dev/null
+    itzg/minecraft-server:2026.12.1-java25 >/dev/null || return 1
   for _ in $(seq 1 180); do
     docker logs "$PROTECTION" >"$1/server.log" 2>&1 || break
     if grep -q 'Done (' "$1/server.log"; then
@@ -172,10 +171,10 @@ protection_start() {
   return 1
 }
 
-# protection_hole <x> <z>: repairs the ground and puts a new bot with some dirt into a hole 1 x 1 x 3, on STAY
-protection_hole() {
-  local x=$1 z=$2
-  layer() { protection_rcon "fill $((x - 20)) $1 $((z - 20)) $((x + 20)) $2 $((z + 20)) $3"; }
+# protection_bot <x> <z> <range>: puts a new bot without items at the world spawn, on STAY, and repairs the ground around x z
+protection_bot() {
+  local x=$1 z=$2 range=$3
+  layer() { protection_rcon "fill $((x - range)) $1 $((z - range)) $((x + range)) $2 $((z + range)) $3"; }
   protection_rcon pal remove >/dev/null || true
   protection_rcon pal spawn Jeff >/dev/null
   protection_rcon pal stay >/dev/null
@@ -184,8 +183,17 @@ protection_hole() {
     layer -63 -62 dirt
     layer -61 -61 grass_block
     layer -60 -57 air
-    protection_rcon "fill $x -63 $z $x -61 $z air"
     protection_rcon clear Jeff
+    protection_rcon "tp Jeff 0.5 -60 0.5"
+  } >/dev/null
+}
+
+# protection_hole <x> <z>: puts a new bot with some dirt into a hole 1 x 1 x 3, on STAY
+protection_hole() {
+  local x=$1 z=$2
+  protection_bot "$x" "$z" 20
+  {
+    protection_rcon "fill $x -63 $z $x -61 $z air"
     protection_rcon give Jeff dirt 16
     protection_rcon "tp Jeff $x.5 -63 $z.5"
   } >/dev/null
@@ -206,7 +214,8 @@ protection_closes() {
   return 1
 }
 
-# protection_active: the bot can close a hole outside the area, but not inside
+# protection_active: the bot can close a hole outside the area, but not inside. This holds for every version: an old one
+# is refused, a new one asks the server first, and without the protection both would close the hole inside too.
 protection_active() {
   protection_hole 40 40 || return 1
   protection_closes 40 40 || { echo "  the bot does not close a hole outside the area either"; return 1; }
@@ -233,10 +242,79 @@ protection_scenario() {
   return 1
 }
 
+# protection_sheltered: the bot sits in a closed shelter outside the area
+protection_sheltered() {
+  local status x y z walls="" side
+  status=$(protection_rcon pal status) || return 1
+  [[ "$status" == *": sheltering"* && "$status" =~ \ at\ (-?[0-9]+)\ (-?[0-9]+)\ (-?[0-9]+) ]] || return 1
+  x=${BASH_REMATCH[1]} y=${BASH_REMATCH[2]} z=${BASH_REMATCH[3]}
+  [ "${x#-}" -gt 16 ] || [ "${z#-}" -gt 16 ] || return 1
+  [ "$y" = -63 ] || return 1
+  for side in "$((x + 1)) $y $z" "$((x - 1)) $y $z" "$x $y $((z + 1))" "$x $y $((z - 1))"; do
+    walls+=" if block $side dirt"
+  done
+  for side in "$((x + 1)) $((y + 1)) $z" "$((x - 1)) $((y + 1)) $z" "$x $((y + 1)) $((z + 1))" "$x $((y + 1)) $((z - 1))"; do
+    walls+=" if block $side dirt"
+  done
+  # the roof is the block it has placed itself
+  protection_block "$x" "$((y + 2))" "$z" "dirt$walls"
+}
+
+# protection_area <name> <day|night> <idle on|off>: from the world spawn the bot has to get into a closed shelter
+# outside the area within a minute, without a hole in the ground inside it
+protection_area() {
+  local missing
+  protection_bot 0 0 30
+  protection_rcon time set "$2" >/dev/null
+  protection_rcon pal idle "$3" >/dev/null
+  protection_rcon pal auto >/dev/null
+  for _ in $(seq 1 60); do
+    sleep 1
+    protection_sheltered || continue
+    # fills only what is missing, so the answer tells whether anything was
+    missing=$(protection_rcon "fill -16 -61 -16 16 -61 16 grass_block replace air") || true
+    if [[ "$missing" == *"No blocks were filled"* ]]; then echo "$1: OK"; return; fi
+    echo "  blocks missing inside the area: $missing"
+    echo "$1: FAILED"
+    return 1
+  done
+  echo "  $(protection_rcon pal status)"
+  echo "$1: FAILED"
+  return 1
+}
+
+# protection_run <1|2> <directory> <jar>: runs one half of the scenarios on its own server
+protection_run() {
+  trap 'exit 1' TERM # after the running docker command, so that the clean-up finds its container
+  local code=0
+  PROTECTION="${2##*/}-$1" # container; the random name of the directory lets several checks run at once
+  protection_start "$2/$1" "$3" || return 1
+  protection_active || { echo "spawn protection not confirmed, the check proves nothing"; return 1; }
+  echo "spawn protection is active"
+  if [ "$1" = 1 ]; then
+    protection_scenario "by day, AUTO" day off auto || code=1
+    protection_scenario "at night, AUTO" night off auto || code=1
+    protection_scenario "FOLLOW" day off follow || code=1
+  else
+    protection_scenario "idle, nobody online" day on auto || code=1
+    protection_area "from the spawn at night, AUTO" night off || code=1
+    protection_area "from the spawn, idle, nobody online" day on || code=1
+  fi
+  docker logs "$PROTECTION" >"$2/$1/server.log" 2>&1
+  if grep -m 5 -E 'io\.github\.brucespruce|while enabling Pal|\[Pal\] Could not' "$2/$1/server.log"; then code=1; fi
+  return "$code"
+}
+
 protection_cleanup() {
   trap '' INT TERM
-  docker logs "$PROTECTION" >"$data/server.log" 2>&1 || true
-  docker rm -f "$PROTECTION" >/dev/null 2>&1 || true
+  local jobs i
+  jobs=$(jobs -p)
+  [ -z "$jobs" ] || kill $jobs 2>/dev/null || true
+  wait || true
+  for i in 1 2; do
+    docker logs "${data##*/}-$i" >"$data/$i/server.log" 2>&1 || true
+    docker rm -f "${data##*/}-$i" >/dev/null 2>&1 || true
+  done
 }
 
 case "${1:-}" in
@@ -304,17 +382,18 @@ case "${1:-}" in
     data=$(mktemp -d "${TMPDIR:-/tmp}/pal-protection-XXXXXX")
     trap protection_cleanup EXIT
     trap 'exit 130' INT TERM
-    echo "${jar##*/}, data and log in $data"
-    protection_start "$data" "$jar"
-    protection_active || { echo "spawn protection not confirmed, the check proves nothing" >&2; exit 1; }
-    echo "spawn protection is active"
+    echo "${jar##*/}, data and logs in $data"
+    pids=()
+    for i in 1 2; do
+      mkdir "$data/$i"
+      protection_run "$i" "$data" "$jar" >"$data/$i.txt" 2>&1 &
+      pids+=($!)
+    done
     code=0
-    protection_scenario "by day, AUTO" day off auto || code=1
-    protection_scenario "at night, AUTO" night off auto || code=1
-    protection_scenario "FOLLOW" day off follow || code=1
-    protection_scenario "idle, nobody online" day on auto || code=1
-    docker logs "$PROTECTION" >"$data/server.log" 2>&1
-    if grep -m 5 -E 'io\.github\.brucespruce|while enabling Pal|\[Pal\] Could not' "$data/server.log"; then code=1; fi
+    for i in 1 2; do
+      wait "${pids[$((i - 1))]}" || code=1
+      cat "$data/$i.txt"
+    done
     exit "$code" ;;
   *) grep '^#  ' "$0"; exit 1 ;;
 esac

@@ -129,6 +129,8 @@ final class Pal {
     private int noShelter;
     /** Own crafting table or furnace standing in the world, picked up after use. */
     private Block station;
+    /** Own station that had to stay in the spawn protection; it does not belong to somebody else. */
+    private Block left;
     private boolean packing;
     private int noCraftUntil, noMineUntil;
     /** Bottom of the current staircase and its direction. */
@@ -156,6 +158,9 @@ final class Pal {
     /** End of the path that leads out. */
     private Pos exit;
     private int nextDigOut;
+    /** What it says while it walks to a place where it may place blocks, null otherwise. */
+    private String away;
+    private int noLeaveUntil;
     /** Somebody's blocks are the reason why it cannot dig here. */
     private boolean guarded;
     /** Parts of old mineshafts by chunk. */
@@ -188,6 +193,7 @@ final class Pal {
         order = o;
         trapped = 0;
         nextDigOut = 0;
+        noLeaveUntil = 0;
         reset();
         goalEnd = 0;
     }
@@ -246,6 +252,10 @@ final class Pal {
             stop();
             return;
         }
+        if (station != null && !mayUse(station)) {
+            left = station;
+            station = null;
+        }
         // before the pit: after the first step up it does not stand in one any more
         if (digOut()) return;
         boolean alone = alone();
@@ -256,6 +266,12 @@ final class Pal {
         }
         // stuck in a hole: climb out, unless it is the current shelter
         if (leaving || inPit()) {
+            boolean closed = !feet().getRelative(0, 2, 0).isPassable();
+            // in the spawn protection no hole can be closed; one that is closed already does until morning
+            if (!mayBuild(here()) && (leaving || !hide || !mine.below && !closed)) {
+                startDigOut();
+                return;
+            }
             if (hide && !leaving) burrow();
             else climbOut();
             return;
@@ -278,7 +294,7 @@ final class Pal {
             case WOOD -> chop();
             case HUNT -> hunt();
             case VISIT -> { if (goToPlayer(3)) finish(); }
-            case WANDER -> { doing = "wandering"; if (walk()) finish(); }
+            case WANDER -> { doing = away != null ? away : "wandering"; if (walk()) finish(); }
             case REST -> { doing = guarded ? "resting, can't dig here: somebody's blocks nearby" : "resting"; stop(); }
             case SHELTER -> burrow();
             case CRAFT -> craft();
@@ -379,7 +395,7 @@ final class Pal {
         // straight away first, then more and more sideways, then closer
         for (double distance : new double[] {14, 8}) {
             for (double turn : new double[] {0, 0.7, -0.7, 1.4, -1.4, 2, -2}) {
-                if (!pathTowards(angle + turn, distance, false)) continue;
+                if (!pathTowards(angle + turn, distance, p -> true)) continue;
                 fleeUntil = tick + 100;
                 say("Run!");
                 return true;
@@ -423,7 +439,7 @@ final class Pal {
             player().getFoodLevel(), d, !hide, pickaxe && tick >= noMineUntil, canCraft(), canCook(),
             needsLeather() || needsString() || needsFeathers(), pickaxe && needsFlint()));
         // underground the workshop is open at night too
-        if (hide && mine.below && !alone()) {
+        if (hide && mine.below && !alone() && mayBuild(mine.den)) {
             if (canCraft()) goal = Goal.CRAFT;
             else if (canCook() && worthCooking()) goal = Goal.COOK;
             if (station != null) goal = station.getType() == Material.FURNACE ? Goal.COOK : Goal.CRAFT;
@@ -454,6 +470,8 @@ final class Pal {
     }
 
     private void startWander() {
+        // nothing to do in the spawn protection
+        if (!mayBuild(here()) && leaveArea()) return;
         goal = Goal.WANDER;
         if (wayOut(4)) {
             goalEnd = tick + 400;
@@ -468,9 +486,42 @@ final class Pal {
     /** Finds a path to a random place under the open sky. */
     private boolean wayOut(int tries) {
         for (int i = 0; i < tries; i++) {
-            if (pathTowards(ThreadLocalRandom.current().nextDouble(Math.PI * 2), 14, true)) return true;
+            double angle = ThreadLocalRandom.current().nextDouble(Math.PI * 2);
+            // rather not to where it cannot place blocks
+            for (int turn = 0; turn < 4 && blocked(ahead(angle, 14)); turn++) angle += Math.PI / 2;
+            if (pathTowards(angle, 14, this::daylight)) return true;
         }
         return false;
+    }
+
+    /** Sets out for the nearest open ground where blocks can be placed, in a large area for the first leg; false when there is no way. */
+    private boolean leaveArea() {
+        if (tick < noLeaveUntil) return false;
+        Pos from = here();
+        World w = player().getWorld();
+        boolean area = !mayBuild(from);
+        Predicate<Pos> land = p -> daylight(p) && !w.getBlockAt(p.x(), p.y(), p.z()).isLiquid();
+        Deque<Pos> found = Navigation.find(w, from, from, p -> !blocked(p) && land.test(p));
+        if (found != null) path = found;
+        else {
+            Pos center = area ? pos(w.getSpawnLocation()) : noBlocksAt;
+            double angle = Math.atan2(from.z() - center.z(), from.x() - center.x());
+            boolean leg = false;
+            for (double turn : new double[] {0, 0.7, -0.7, 1.4, -1.4}) {
+                leg = pathTowards(angle + turn, 14, land);
+                if (leg) break;
+            }
+            if (!leg) {
+                noLeaveUntil = tick + 200;
+                return false;
+            }
+        }
+        away = area ? "leaving the spawn protection" : "leaving, can't place blocks here";
+        goal = Goal.WANDER;
+        goalEnd = tick + 400;
+        trapped = 0;
+        guarded = false;
+        return true;
     }
 
     private void finish() {
@@ -718,7 +769,7 @@ final class Pal {
                     double d = x * x + y * y * 2 + z * z;
                     if (d >= min) continue;
                     Block b = w.getBlockAt(l.getBlockX() + x, l.getBlockY() + y, l.getBlockZ() + z);
-                    if (Tag.LOGS.isTagged(b.getType()) && !skipped.containsKey(pos(b.getLocation())) && isTree(b)) {
+                    if (Tag.LOGS.isTagged(b.getType()) && !skipped.containsKey(pos(b.getLocation())) && mayUse(b) && isTree(b)) {
                         best = b;
                         min = d;
                     }
@@ -850,7 +901,7 @@ final class Pal {
 
     private void craft() {
         doing = "crafting";
-        if (pack()) return;
+        if (pack() || noPlaceForStation()) return;
         if (!atStation(Material.CRAFTING_TABLE) || tick % 10 != 0) return;
         Material tool = nextTool();
         if (tool == null || !enoughWood()) {
@@ -937,12 +988,22 @@ final class Pal {
         return false;
     }
 
+    /** In the spawn protection no station can be set up: leave it first; true when it cannot go on here. */
+    private boolean noPlaceForStation() {
+        if (station != null || mayUse(here())) return false;
+        if (!leaveArea()) {
+            noCraftUntil = tick + 1200;
+            finish();
+        }
+        return true;
+    }
+
     private boolean setUp(Material type) {
         for (int dy = 0; dy <= 1; dy++) {
             for (BlockFace side : SIDES) {
                 Block spot = feet().getRelative(side).getRelative(0, dy, 0);
                 Block below = spot.getRelative(BlockFace.DOWN);
-                if (!spot.isPassable() || spot.isLiquid() || !below.getType().isOccluding() || below.equals(station)) continue;
+                if (!spot.isPassable() || spot.isLiquid() || !below.getType().isOccluding() || below.equals(station) || !mayUse(spot)) continue;
                 lookAt(center(below));
                 place(below, BlockFace.UP, i -> i.getType() == type);
                 if (spot.getType() != type) continue;
@@ -988,7 +1049,7 @@ final class Pal {
 
     private void cook() {
         doing = "cooking";
-        if (pack()) return;
+        if (pack() || noPlaceForStation()) return;
         if (!atStation(Material.FURNACE) || tick % 10 != 0) return;
         if (station == null) {
             if (count(RAW) + count(RAW_IRON) == 0) finish();
@@ -1119,9 +1180,9 @@ final class Pal {
                     if (d >= min) continue;
                     Block b = w.getBlockAt(l.getBlockX() + x, l.getBlockY() + y, l.getBlockZ() + z);
                     // floors stay, so nobody finds holes in the ground; gravel lies flat, so it is an exception
-                    if (!wanted.contains(b.getType()) || skipped.containsKey(pos(b.getLocation())) 
+                    if (!wanted.contains(b.getType()) || skipped.containsKey(pos(b.getLocation()))
                         || (b.getType() == Material.GRAVEL ? !b.getRelative(BlockFace.UP).isPassable()
-                            : !open(b) || b.getRelative(BlockFace.UP).isPassable()) || !safe(b) || inhabited(b)) continue;
+                            : !open(b) || b.getRelative(BlockFace.UP).isPassable()) || !mayUse(b) || !safe(b) || inhabited(b)) continue;
                     best = b;
                     min = d;
                 }
@@ -1149,7 +1210,7 @@ final class Pal {
                 for (int z = -4; z <= 4; z++) {
                     Block n = b.getRelative(x, y, z);
                     Material m = n.getType();
-                    if (m.isAir() || n.equals(station)) continue;
+                    if (m.isAir() || n.equals(station) || n.equals(left)) continue;
                     if ((Tag.PLANKS.isTagged(m) || Tag.RAILS.isTagged(m)) && !mineshaft(n) || Tag.DOORS.isTagged(m) || Tag.BEDS.isTagged(m)
                         || m == Material.CHEST || m == Material.BARREL || m == Material.FURNACE || m == Material.CRAFTING_TABLE
                         || m == Material.LADDER || m == Material.GLASS || m == Material.GLASS_PANE) return true;
@@ -1193,7 +1254,7 @@ final class Pal {
             BlockFace side = SIDES[(shaftSide + i) % 4];
             Block next = feet().getRelative(side).getRelative(BlockFace.DOWN);
             Block[] todo = {next.getRelative(0, 2, 0), next.getRelative(0, 1, 0), next};
-            if (!next.getRelative(BlockFace.DOWN).getType().isOccluding() || !diggable(todo)) continue;
+            if (!next.getRelative(BlockFace.DOWN).getType().isOccluding() || !workable(todo)) continue;
             shaftSide = (shaftSide + i) % 4;
             shaft = here();
             for (Block b : todo) {
@@ -1227,7 +1288,9 @@ final class Pal {
             }
             return;
         }
-        if (ledge == null && body.onGround() && tick >= noLedgeUntil) {
+        // in the spawn protection it only digs
+        boolean build = mayBuild(here());
+        if (ledge == null && build && body.onGround() && tick >= noLedgeUntil) {
             ledge = findLedge();
             ledgeEnd = tick + 200;
         }
@@ -1247,7 +1310,7 @@ final class Pal {
         // open space around, but the walls are too high: build the step
         stop();
         if (tick % 5 != 0) return;
-        for (int i = 0; i < 4 && count(FILLER) > 0; i++) {
+        for (int i = 0; i < 4 && build && count(FILLER) > 0; i++) {
             BlockFace side = SIDES[(shaftSide + i) % 4];
             Block floor = feet.getRelative(side);
             Block base = floor.getRelative(BlockFace.DOWN);
@@ -1281,7 +1344,7 @@ final class Pal {
             for (Block b : new Block[] {feet.getRelative(0, 2, 0), floor.getRelative(0, 2, 0), floor.getRelative(0, 1, 0)}) {
                 if (b.isPassable()) continue;
                 stop();
-                dig(b);
+                digAnywhere(b);
                 return true;
             }
             path.add(pos(floor.getLocation().add(0, 1, 0)));
@@ -1364,6 +1427,27 @@ final class Pal {
         return noBlocksAt != null && tick < noBlocksUntil && noBlocksAt.distance(p) <= 16;
     }
 
+    /** The server lets players break and place here: neither spawn protection nor beyond the world border. */
+    private boolean mayUse(Pos p) {
+        return body.level().mayInteract(body, new BlockPos(p.x(), p.y(), p.z()));
+    }
+
+    private boolean mayUse(Block b) {
+        return mayUse(pos(b.getLocation()));
+    }
+
+    /** Also right around this place, so that a shelter can be closed from all sides. */
+    private boolean mayBuild(Pos p) {
+        if (!mayUse(p)) return false;
+        for (BlockFace side : SIDES) if (!mayUse(new Pos(p.x() + side.getModX(), p.y(), p.z() + side.getModZ()))) return false;
+        return true;
+    }
+
+    /** No place for a shelter: spawn protection, or blocks were refused close to it. */
+    private boolean blocked(Pos p) {
+        return !mayBuild(p) || noBlocks(p);
+    }
+
     /** Own block that can be taken away under the same limits as natural ground. */
     private boolean removable(Block b) {
         return safe(b) && !skipped.containsKey(pos(b.getLocation())) && !inhabited(b);
@@ -1422,10 +1506,16 @@ final class Pal {
         return !inhabited(blocks[1]);
     }
 
+    /** The same for normal work, which stays out of the spawn protection. */
+    private boolean workable(Block[] blocks) {
+        for (Block b : blocks) if (!mayUse(b)) return false;
+        return diggable(blocks);
+    }
+
     /** A torch in dark places, so that no monsters spawn on the stairs. */
     private void light() {
         Block feet = feet();
-        if (feet.getLightLevel() > 5 || !feet.getType().isAir() || !body.onGround()) return;
+        if (feet.getLightLevel() > 5 || !feet.getType().isAir() || !body.onGround() || !mayUse(feet)) return;
         Predicate<ItemStack> torch = i -> i.getType() == Material.TORCH;
         if (findSlot(torch) < 0) {
             Predicate<ItemStack> stick = i -> i.getType() == Material.STICK;
@@ -1444,6 +1534,10 @@ final class Pal {
             return;
         }
         if (den != null && den.distance(here()) <= 2) {
+            if (!mayBuild(here()) && !gaps().isEmpty()) {
+                startDigOut();
+                return;
+            }
             if (readyToMine() && body.onGround() && gaps().isEmpty()) {
                 if (!deepen()) descend();
             } else rest();
@@ -1479,7 +1573,7 @@ final class Pal {
             if (body.onGround() && canBurrow(below) && centered(here())) dig(below);
             return;
         }
-        if (shaft != null && !noBlocks(shaft) && shelterInMine()) return;
+        if (shaft != null && !blocked(shaft) && shelterInMine()) return;
         if (burrow == null) {
             if (tick < nextPath) {
                 stop();
@@ -1487,6 +1581,7 @@ final class Pal {
             }
             nextPath = tick + 40;
             doing = "looking for shelter";
+            if (blocked(here()) && leaveArea()) return;
             burrow = findBurrow();
             if (burrow == null) {
                 // with nobody online do not travel far: a few tries, then wait on the spot
@@ -1542,7 +1637,7 @@ final class Pal {
     // --- night mine: from the closed shelter down to the iron, never into a cave
 
     private boolean readyToMine() {
-        return order == Order.AUTO && !alone() && tick >= noNightUntil && player().getHealth() >= 14 && guest(6) == null
+        return order == Order.AUTO && !alone() && mayBuild(here()) && tick >= noNightUntil && player().getHealth() >= 14 && guest(6) == null
             && findSlot(Pal::isPickaxe) >= 0 && count(FILLER) >= 4 && player().getWorld().getTime() < 21500;
     }
 
@@ -1588,7 +1683,8 @@ final class Pal {
 
     private void digMine() {
         Player guest = guest(6);
-        if (alone() || guest != null || player().getHealth() < 14 || findSlot(Pal::isPickaxe) < 0 && !canCraft() || tick < noNightUntil) {
+        if (alone() || guest != null || player().getHealth() < 14 || findSlot(Pal::isPickaxe) < 0 && !canCraft() || tick < noNightUntil
+            || !mayBuild(mine.den)) {
             // the mine is closed, so any place in it is a shelter
             doing = alone() ? "sheltering, nobody online" : guest != null ? "taking a break with " + guest.getName() : guarded ? "resting, can't dig here: somebody's blocks nearby" : "resting in the mine";
             stopDigging();
@@ -1690,7 +1786,7 @@ final class Pal {
     }
 
     private boolean allowed(Block next, Block[] todo, int side) {
-        if (!mine.inRange(pos(next.getLocation())) || !next.getRelative(BlockFace.DOWN).getType().isOccluding() || !diggable(todo)) return false;
+        if (!mine.inRange(pos(next.getLocation())) || !next.getRelative(BlockFace.DOWN).getType().isOccluding() || !workable(todo)) return false;
         // no parallel corridors wall to wall, no digging under the own stairs
         if (own(next.getRelative(SIDES[(side + 1) % 4])) || own(next.getRelative(SIDES[(side + 3) % 4]))) return false;
         if (own(next) && !next.isPassable() || own(todo[0].getRelative(BlockFace.UP))) return false;
@@ -1745,7 +1841,7 @@ final class Pal {
                 for (int z = -5; z <= 5; z++) {
                     Block b = feet().getRelative(x, y, z);
                     double d = x * x + y * y + z * z;
-                    if (d >= min || !ores.contains(b.getType()) || skipped.containsKey(pos(b.getLocation()))) continue;
+                    if (d >= min || !ores.contains(b.getType()) || skipped.containsKey(pos(b.getLocation())) || !mayUse(b)) continue;
                     // floors stay
                     if (own(b.getRelative(BlockFace.UP)) || !touchesMine(b) || !safe(b) || cave(b) || inhabited(b)) continue;
                     best = b;
@@ -1790,6 +1886,11 @@ final class Pal {
         }
         if (!centered(home)) {
             nextPath = 0;
+            return;
+        }
+        if (!mayBuild(home)) {
+            // the stairs cannot be closed here
+            startDigOut();
             return;
         }
         for (Block gap : gaps()) if (fill(gap)) return;
@@ -1859,7 +1960,7 @@ final class Pal {
     private Pos findBurrow() {
         World w = player().getWorld();
         Pos h = here();
-        if (mine.den != null && !mine.spent && mine.den.distance(h) <= Mine.RADIUS) {
+        if (mine.den != null && !mine.spent && mine.den.distance(h) <= Mine.RADIUS && mayBuild(mine.den)) {
             Pos top = mineEntrance(w);
             if (top != null && !skipped.containsKey(top) && !noBlocks(top)) {
                 Deque<Pos> found = Navigation.find(w, h, top, top::equals);
@@ -1877,7 +1978,7 @@ final class Pal {
                     if (Math.max(Math.abs(dx), Math.abs(dz)) != r) continue;
                     for (int dy = 2; dy >= -2; dy--) {
                         Pos t = new Pos(h.x() + dx, h.y() + dy, h.z() + dz);
-                        if (skipped.containsKey(t) || noBlocks(t) || !w.isChunkLoaded(t.x() >> 4, t.z() >> 4) || !burrowable(w, t)) continue;
+                        if (skipped.containsKey(t) || blocked(t) || !w.isChunkLoaded(t.x() >> 4, t.z() >> 4) || !burrowable(w, t)) continue;
                         Deque<Pos> found = Navigation.find(w, h, t, t::equals);
                         if (found != null) {
                             path = found;
@@ -1969,7 +2070,7 @@ final class Pal {
 
     /** In the mine the way out is through the blocks placed in the evening; true while busy. */
     private boolean openSeal() {
-        seal.removeIf(b -> b.isPassable() || eyes().distance(center(b)) > REACH);
+        seal.removeIf(b -> b.isPassable() || eyes().distance(center(b)) > REACH || !digOut && !mayUse(b));
         if (seal.isEmpty()) return false;
         stop();
         dig(seal.getLast());
@@ -1985,7 +2086,7 @@ final class Pal {
     private void rise() {
         if (body.onGround() && !centered(here())) return;
         // its own light stands where the block has to go
-        if (body.onGround() && feet().getType() == Material.TORCH) {
+        if (body.onGround() && feet().getType() == Material.TORCH && mayUse(feet())) {
             player().breakBlock(feet());
             return;
         }
@@ -2009,8 +2110,17 @@ final class Pal {
 
     // --- hands
 
-    /** One tick of digging. The final break is a normal player break, so land protection applies. */
+    /** One tick of digging; in the spawn protection only on the way out of a hole. */
     private Dig dig(Block b) {
+        if (digOut || mayUse(b)) return digAnywhere(b);
+        stopDigging();
+        // so that it is not chosen again and again
+        skipped.put(pos(b.getLocation()), tick + 6000);
+        return Dig.FAILED;
+    }
+
+    /** Only for the way out of a hole, otherwise dig(). The final break is a normal player break, so land protection applies. */
+    private Dig digAnywhere(Block b) {
         if (!b.equals(digging)) {
             stopDigging();
             digging = b;
@@ -2077,6 +2187,7 @@ final class Pal {
         int slot = findSlot(what);
         if (slot < 0) return false;
         Block target = against.getRelative(face);
+        if (!mayUse(against) || !mayUse(target)) return false;
         Material before = target.getType();
         hold(slot);
         Direction dir = Direction.valueOf(face.name());
@@ -2206,15 +2317,23 @@ final class Pal {
         newcomer = null;
         exit = null;
         look = true;
+        away = null;
         stop();
     }
 
-    private boolean pathTowards(double angle, double distance, boolean daylight) {
+    private Pos ahead(double angle, double distance) {
         Location l = player().getLocation();
-        int x = (int) Math.floor(l.getX() + Math.cos(angle) * distance);
-        int z = (int) Math.floor(l.getZ() + Math.sin(angle) * distance);
-        Deque<Pos> found = Navigation.find(l.getWorld(), here(), new Pos(x, here().y(), z),
-            p -> Math.hypot(p.x() - x, p.z() - z) <= 2 && (!daylight || l.getWorld().getBlockAt(p.x(), p.y(), p.z()).getLightFromSky() > 7));
+        return new Pos((int) Math.floor(l.getX() + Math.cos(angle) * distance), here().y(), (int) Math.floor(l.getZ() + Math.sin(angle) * distance));
+    }
+
+    private boolean daylight(Pos p) {
+        return player().getWorld().getBlockAt(p.x(), p.y(), p.z()).getLightFromSky() > 7;
+    }
+
+    private boolean pathTowards(double angle, double distance, Predicate<Pos> wanted) {
+        Pos t = ahead(angle, distance);
+        Deque<Pos> found = Navigation.find(player().getWorld(), here(), t,
+            p -> Math.hypot(p.x() - t.x(), p.z() - t.z()) <= 2 && wanted.test(p));
         if (found == null || found.isEmpty()) return false;
         path = found;
         return true;

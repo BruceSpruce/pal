@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Jeff no longer gets trapped in a hole where the server refuses his blocks, for example in the spawn protection: he digs stairs and leaves, also at night, with `/pal follow` and with nobody online.
+
+### Changed
+
+- In the spawn protection he no longer chops, mines, digs a shelter or sets up a crafting table or furnace. He walks out of it first; only the way out of a hole is dug there. An old mine with its entrance in the protected area is not used any more, and a crafting table or furnace of his that stands there stays there.
+- `/pal status` says when he is leaving the spawn protection and when he cannot place blocks.
+
 ## [0.5.2] - 2026-12-28
 
 ### Fixed
