@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Added
 
 - Jeff greets new players: by day, when he sees somebody with less than an hour of play time, he walks up, says hello once and tells them that he is a bot. Only players within 32 blocks of him can read it.
@@ -68,7 +70,8 @@ The first public release. It needs Paper 26.3 (build 278) and Java 25; the plugi
 - He leaves alone log walls without natural leaves, named and leashed animals, and rock near planks, doors, beds, chests and similar blocks.
 - Commands for operators (`pal.admin`): `/pal spawn`, `auto`, `follow`, `stay`, `idle`, `status` and `remove`.
 
-[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/BruceSpruce/pal/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/BruceSpruce/pal/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/BruceSpruce/pal/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/BruceSpruce/pal/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/BruceSpruce/pal/releases/tag/v0.5.0
