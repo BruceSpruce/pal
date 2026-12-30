@@ -29,10 +29,10 @@ A change that saves new data in `pal.yml` also extends `test-data/upgrade-pal.ym
 ## Code map (`src/main/java/io/github/brucespruce/pal`)
 - `PalPlugin`: commands, spawn, respawn, saving. `Memory`: `plugins/Pal/pal.yml`.
 - `BotPlayer`, `BotConnection`: `ServerPlayer` without a client; `isClientAuthoritative()` is false, so the server computes physics.
-- `Pal`: reflexes, goals, crafting, mining, movement. `Mine`: state of the night mine. `Navigation`: A*. `Planner`: rules that pick the next goal.
+- `Pal`: reflexes, goals, crafting, mining, movement. `Mine`: state of the night mine. `Navigation`: A*. `Planner`: rules that pick the next goal. `Greeting`: who is new and what the bot says to them, without server types.
 
 ## Testing by hand
-- There are no automated tests yet.
+- Unit tests in `src/test/java` (JUnit) run with every `./gradle.sh build`; so far they cover only `Greeting`. Everything else is checked on a server.
 - With no human online the bot hides: use `/pal idle off` on the test server.
 - `tick rate 200` speeds the game up; `time set night` tests the shelter and the mine.
 - After a `tp` in a test run `/pal auto`, otherwise the bot follows its old path.

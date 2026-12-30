@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Jeff greets new players: by day, when he sees somebody with less than an hour of play time, he walks up, says hello once and tells them that he is a bot. Only players within 32 blocks of him can read it.
+- On a fresh installation Jeff joins by himself at the world spawn; `/pal spawn` is not needed any more.
+
 ### Fixed
 
 - Jeff no longer gets trapped in a hole where the server refuses his blocks, for example in the spawn protection: he digs stairs and leaves, also at night, with `/pal follow` and with nobody online.
@@ -14,6 +19,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In the spawn protection he no longer chops, mines, digs a shelter or sets up a crafting table or furnace. He walks out of it first; only the way out of a hole is dug there. An old mine with its entrance in the protected area is not used any more, and a crafting table or furnace of his that stands there stays there.
 - `/pal status` says when he is leaving the spawn protection and when he cannot place blocks.
+- A new player no longer gets the list of his supplies before the greeting.
+
+### Upgrading
+
+- Replace the JAR in `plugins` and restart; the saved bot stays. Nothing changes in who is online: a bot removed with `/pal remove` stays away until `/pal spawn`.
+- Players with less than an hour of play time are greeted once, also those who already know him.
 
 ## [0.5.2] - 2026-12-28
 

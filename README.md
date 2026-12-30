@@ -9,6 +9,7 @@ Jeff is a real server player, not an NPC. He has an inventory, gets hungry, take
 ## What he does
 
 - **By day:** chops trees, hunts, cooks, crafts tools, mines stone and coal, visits you and wanders around.
+- **New players:** when he sees somebody with less than an hour of play time by day, he walks up and greets them once, saying that he is a bot. Only players within 32 blocks of him can read it.
 - **At night:** closes himself in a shelter, digs stairs down from it and mines for iron. He only takes ore he can see in the walls and does not break into caves.
 - **Gear:** wooden, stone and iron tools, leather and iron armour, bow and arrows.
 - **Danger:** fights back, shoots from a distance, runs from creepers and when he is badly hurt.
@@ -25,7 +26,9 @@ He leaves alone: log walls without natural leaves, named and leashed animals, an
 
 1. Download `pal-<version>.jar` from the [latest release](https://github.com/BruceSpruce/pal/releases/latest).
 2. Copy it to the `plugins` directory of the server.
-3. Restart the server, then run `/pal spawn` as an operator.
+3. Restart the server. Jeff joins by himself at the world spawn.
+
+If you do not want him around, run `/pal remove` as an operator: he stays away, also after a restart, until `/pal spawn`.
 
 To update, delete the old `pal-<version>.jar` from `plugins`, copy the new one there and restart. Keep the directory `plugins/Pal`: it holds the bot with his items and orders. The [changelog](CHANGELOG.md) lists what is new.
 

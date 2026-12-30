@@ -35,8 +35,12 @@ public final class PalPlugin extends JavaPlugin implements BasicCommand {
         remove(true);
     }
 
-    /** After a server restart: same place, same items, same order. */
+    /** After a server restart: same place, same items, same order. On a fresh installation the default bot joins by itself. */
     private void comeBack() {
+        if (memory.fresh()) {
+            firstStart();
+            return;
+        }
         String name = memory.active();
         Location at = memory.location();
         if (name == null || pal != null) return;
@@ -44,6 +48,17 @@ public final class PalPlugin extends JavaPlugin implements BasicCommand {
         memory.restore(pal);
         pal.order(memory.order());
         getLogger().info("Back after restart: " + pal.status());
+    }
+
+    private void firstStart() {
+        if (pal != null) return;
+        if (Bukkit.getPlayerExact(DEFAULT_NAME) != null) {
+            getLogger().warning("A player called " + DEFAULT_NAME + " is online, so the bot did not join. Use /pal spawn <name>");
+            return;
+        }
+        spawn(DEFAULT_NAME, worldSpawn());
+        save(true);
+        getLogger().info("First start: " + pal.status());
     }
 
     private void tick() {

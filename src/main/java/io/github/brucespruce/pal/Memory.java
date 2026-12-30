@@ -14,11 +14,18 @@ final class Memory {
     private static final String[] BODY = {"items", "health", "hunger", "saturation", "experience"};
 
     private final File file;
+    private final boolean fresh;
     private YamlConfiguration data;
 
     Memory(File folder) {
         file = new File(folder, "pal.yml");
+        fresh = !file.exists();
         data = YamlConfiguration.loadConfiguration(file);
+    }
+
+    /** Whether pal.yml was missing when the plugin started; a broken file reads as empty, but is not a fresh installation. */
+    boolean fresh() {
+        return fresh;
     }
 
     /** Name of the bot that was on the server, or null. */
